@@ -3,10 +3,19 @@ layout: waiata
 title: "Ka pioioi"
 title_en: ""
 slug: "ka-pioioi"
+record_type: "waiata"
+version_label: "Cockle Bay School version — group to confirm"
+version_slug: "cockle-bay-school"
+version_count: 1
 category: "Waiata"
 tags:
   - "waiata a ringa"
-  - "cockle bay school kapa haka rōpū"
+groups:
+versions:
+  - label: "Cockle Bay School version — group to confirm"
+    slug: "cockle-bay-school"
+    url: "/waiata/ka-pioioi/cockle-bay-school/"
+    default: true
 composer: ""
 source: "PowerPoint import"
 featured: false
@@ -16,14 +25,15 @@ pdf: ""
 video_url: ""
 image: ""
 order: 67
-notion_page_id: "3c6090a1-a19f-8136-957b-cee939c89c03"
+notion_page_id: "421090a1-a19f-816f-930f-d491b398a50b"
+notion_version_page_id: "3c6090a1-a19f-8136-957b-cee939c89c03"
 source_of_truth: notion
 ---
 
 ## Kupu
 <pre class="lyrics">
 Ka pīoioi e
-Tohu aroha 
+Tohu aroha
 haukāinga
 
 E hoki mai rā

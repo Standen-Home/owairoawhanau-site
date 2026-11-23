@@ -35,16 +35,16 @@ jobs:
         if: env.NOTION_API_KEY != ''
         run: python3 scripts/import_notion_waiata.py --pull
 
-      - name: Commit generated waiata
+      - name: Commit generated waiata and group pages
         if: env.NOTION_API_KEY != ''
         run: |
-          if [ -z "$(git status --porcelain -- _waiata)" ]; then
-            echo "No generated waiata changes."
+          if [ -z "$(git status --porcelain -- _waiata _groups)" ]; then
+            echo "No generated waiata or group changes."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add _waiata
+          git add _waiata _groups
           git commit -m "chore: import waiata from Notion"
           git push
           GH_TOKEN="${{ github.token }}" gh workflow run deploy.yml --ref main

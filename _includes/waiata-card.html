@@ -2,22 +2,31 @@
   data-title="{{ waiata.title | escape }}"
   data-keywords="{{ waiata.keywords | default: '' | escape }}"
   data-category="{{ waiata.category | default: '' | escape }}"
-  data-tags="{{ waiata.tags | join: ',' | escape }}">
+  data-tags="{{ waiata.tags | join: ',' | escape }}"
+  data-groups="{{ waiata.groups | map: 'slug' | join: ',' | escape }}">
 
   <div class="waiata-title-row">
-    <h3><a href="{{ waiata.url | relative_url }}">{{ waiata.title }}</a></h3>
+    <h3><a href="{{ waiata.url | relative_url | escape }}">{{ waiata.title | escape }}</a></h3>
     {% if waiata.category %}
-      <div class="waiata-cat">{{ waiata.category | capitalize }}</div>
+      <div class="waiata-cat">{{ waiata.category | capitalize | escape }}</div>
     {% endif %}
   </div>
 
   <div class="waiata-meta">
     {% if waiata.video_url and waiata.video_url != "" %}
-      <a class="badge badge-link" href="{{ waiata.video_url }}" rel="noopener">YouTube</a>
+      <a class="badge badge-link" href="{{ waiata.video_url | escape }}" rel="noopener">YouTube</a>
     {% endif %}
 
     {% if waiata.difficulty %}
-      <span class="badge">{{ waiata.difficulty }}</span>
+      <span class="badge">{{ waiata.difficulty | escape }}</span>
     {% endif %}
+
+    {% if waiata.version_count and waiata.version_count > 1 %}
+      <span class="badge">{{ waiata.version_count }} versions</span>
+    {% endif %}
+
+    {% for group in waiata.groups %}
+      <a class="badge badge-link" href="{{ '/groups/' | append: group.slug | append: '/' | relative_url | escape }}">{{ group.name | escape }}</a>
+    {% endfor %}
   </div>
 </article>

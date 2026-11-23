@@ -3,11 +3,22 @@ layout: waiata
 title: "Noho Mai Kiwi Tamaki"
 title_en: ""
 slug: "noho-mai-kiwi-tamaki"
+record_type: "waiata"
+version_label: "Ō Wairoa version"
+version_slug: "o-wairoa"
+version_count: 1
 category: "Waiata"
 tags:
   - "practice-set"
   - "waiata-tautoko"
-  - "Waiata Wednesday Rōpū"
+groups:
+  - name: "Ō Wairoa Marae Waiata Wednesday"
+    slug: "o-wairoa-waiata-wednesday"
+versions:
+  - label: "Ō Wairoa version"
+    slug: "o-wairoa"
+    url: "/waiata/noho-mai-kiwi-tamaki/o-wairoa/"
+    default: true
 composer: ""
 source: ""
 featured: true
@@ -17,7 +28,8 @@ pdf: ""
 video_url: "https://youtu.be/2Hcd4zcDiqw?si=16_xKsYNb6iPQHnX"
 image: ""
 order: 75
-notion_page_id: "298090a1-a19f-8073-9e1c-c1810a47e5fd"
+notion_page_id: "421090a1-a19f-811f-84ef-da46794aebf6"
+notion_version_page_id: "298090a1-a19f-8073-9e1c-c1810a47e5fd"
 source_of_truth: notion
 ---
 
@@ -34,7 +46,7 @@ Noho mai Kiwi Tamaki
   Kei reira Taramainuku
   Ngā taniwha tupuna-
   No roto Tamaki Makaurau
-  Tamaki Herehere 
-  o nga waka-o 
+  Tamaki Herehere
+  o nga waka-o
   te iwi e
 </pre>

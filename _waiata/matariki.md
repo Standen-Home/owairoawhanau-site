@@ -3,10 +3,21 @@ layout: waiata
 title: "Matariki"
 title_en: ""
 slug: "matariki"
+record_type: "waiata"
+version_label: "Ō Wairoa version"
+version_slug: "o-wairoa"
+version_count: 1
 category: "Waiata"
 tags:
   - "Matariki"
-  - "Waiata Wednesday Rōpū"
+groups:
+  - name: "Ō Wairoa Marae Waiata Wednesday"
+    slug: "o-wairoa-waiata-wednesday"
+versions:
+  - label: "Ō Wairoa version"
+    slug: "o-wairoa"
+    url: "/waiata/matariki/o-wairoa/"
+    default: true
 composer: ""
 source: "PowerPoint import"
 featured: true
@@ -16,7 +27,8 @@ pdf: ""
 video_url: "https://www.youtube.com/watch?v=9323xZswdxc"
 image: ""
 order: 47
-notion_page_id: "3c6090a1-a19f-8155-9839-cf414b61031c"
+notion_page_id: "421090a1-a19f-8171-a689-fd8715086df8"
+notion_version_page_id: "3c6090a1-a19f-8155-9839-cf414b61031c"
 source_of_truth: notion
 ---
 

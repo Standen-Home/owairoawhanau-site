@@ -75,13 +75,14 @@ class NotionWaiataTests(unittest.TestCase):
     def test_assembled_body_rebuilds_editable_sections(self):
         props = {
             "Kaupapa": {"type": "rich_text", "rich_text": [{"plain_text": "A welcome waiata."}]},
-            "Kupu": {"type": "rich_text", "rich_text": [{"plain_text": "Kia ora\nKia ora"}]},
+            "Kupu": {"type": "rich_text", "rich_text": [{"plain_text": "Kia ora  \nKia ora "}]},
             "Translation": {"type": "rich_text", "rich_text": [{"plain_text": "Hello."}]},
             "Meaning": {"type": "rich_text", "rich_text": [{"plain_text": "Welcome."}]},
             "Notes": {"type": "rich_text", "rich_text": [{"plain_text": "Repeat twice."}]},
         }
         body = notion_waiata.assembled_body(props)
         self.assertIn("## Kaupapa\nA welcome waiata.", body)
+        self.assertNotIn(" \n", body)
         self.assertIn('<pre class="lyrics">\nKia ora\nKia ora\n</pre>', body)
         self.assertIn("## Translation\nHello.", body)
         self.assertIn('<div class="meaning">\nWelcome.\n</div>', body)
@@ -125,6 +126,39 @@ class NotionWaiataTests(unittest.TestCase):
         body = notion_waiata.assembled_body(props)
         self.assertIn("<strong>Mā te rāpa ka kitea</strong>\nTe Tuhi a Manawatere", body)
 
+    def test_assembled_body_escapes_html_in_non_lyric_sections(self):
+        props = {
+            "Kaupapa": {"type": "rich_text", "rich_text": [{"plain_text": "<script>alert(1)</script>"}]},
+            "Kupu": {"type": "rich_text", "rich_text": [{"plain_text": "Kia ora"}]},
+            "Translation": {"type": "rich_text", "rich_text": []},
+            "Meaning": {"type": "rich_text", "rich_text": []},
+            "Notes": {"type": "rich_text", "rich_text": []},
+        }
+        body = notion_waiata.assembled_body(props)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", body)
+        self.assertNotIn("<script>", body)
+
+    def test_assembled_body_escapes_legacy_body_fallback(self):
+        props = {
+            "Website Body Markdown": {
+                "type": "rich_text",
+                "rich_text": [{"plain_text": "## Notes\n<script>alert(1)</script>"}],
+            }
+        }
+        body = notion_waiata.assembled_body(props)
+        self.assertIn("## Notes", body)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", body)
+        self.assertNotIn("<script>", body)
+
+    def test_validate_slug_and_markdown_path_reject_traversal(self):
+        self.assertEqual(notion_waiata.normalise_title("Mā wai rā"), notion_waiata.normalise_title("Ma wai ra"))
+        self.assertEqual(notion_waiata.validate_slug("i-te-tīmatanga", "waiata slug"), "i-te-tīmatanga")
+        with self.assertRaisesRegex(ValueError, "waiata slug"):
+            notion_waiata.validate_slug("../escape", "waiata slug")
+        with self.assertRaisesRegex(ValueError, "Website Path"):
+            notion_waiata.safe_markdown_path("../escape.md")
+        self.assertEqual(notion_waiata.safe_markdown_path("_imports/safe.md"), Path("_imports/safe.md"))
+
     def test_assembled_body_omits_empty_sections(self):
         props = {
             "Kaupapa": {"type": "rich_text", "rich_text": []},
@@ -159,6 +193,327 @@ class NotionWaiataTests(unittest.TestCase):
             )
             records = notion_waiata.read_existing_waiata(root, public_only=False)
             self.assertEqual([record["title"] for record in records], ["Private"])
+
+    def test_build_structured_outputs_creates_canonical_and_version_pages(self):
+        parent = {
+            "id": "parent-1",
+            "properties": {
+                "Name": {"type": "title", "title": [{"plain_text": "Toia Mai"}]},
+                "Record Type": {"type": "select", "select": {"name": "Waiata"}},
+                "Public": {"type": "checkbox", "checkbox": True},
+                "Website Slug": {"type": "rich_text", "rich_text": [{"plain_text": "toia-mai"}]},
+                "Category": {"type": "select", "select": {"name": "waiata-tautoko"}},
+                "Artist": {"type": "rich_text", "rich_text": []},
+                "Featured": {"type": "checkbox", "checkbox": True},
+                "Display Order": {"type": "number", "number": 10},
+            },
+        }
+        version = {
+            "id": "version-1",
+            "properties": {
+                "Name": {"type": "title", "title": [{"plain_text": "Ō Wairoa version"}]},
+                "Record Type": {"type": "select", "select": {"name": "Version"}},
+                "Parent Waiata": {"type": "relation", "relation": [{"id": "parent-1"}]},
+                "Version Name": {"type": "rich_text", "rich_text": [{"plain_text": "Ō Wairoa"}]},
+                "Version Slug": {"type": "rich_text", "rich_text": [{"plain_text": "o-wairoa"}]},
+                "Default Version": {"type": "checkbox", "checkbox": True},
+                "Groups": {"type": "relation", "relation": [{"id": "group-1"}]},
+                "Public": {"type": "checkbox", "checkbox": True},
+                "Kupu": {"type": "rich_text", "rich_text": [{"plain_text": "Tōia mai te waka"}]},
+                "Kaupapa": {"type": "rich_text", "rich_text": []},
+                "Translation": {"type": "rich_text", "rich_text": []},
+                "Meaning": {"type": "rich_text", "rich_text": []},
+                "Notes": {"type": "rich_text", "rich_text": []},
+                "Source": {"type": "rich_text", "rich_text": []},
+                "Audio URL": {"type": "url", "url": None},
+                "PDF URL": {"type": "url", "url": None},
+                "Video URL": {"type": "url", "url": None},
+                "Image URL": {"type": "url", "url": None},
+            },
+        }
+
+        outputs = notion_waiata.build_structured_outputs(
+            [parent, version],
+            {
+                "group-1": {
+                    "name": "Ō Wairoa Marae Waiata Wednesday",
+                    "slug": "o-wairoa-waiata-wednesday",
+                    "description": "Wednesday evening waiata practice.",
+                    "order": 10,
+                },
+                "group-2": {
+                    "name": "Group without public waiata",
+                    "slug": "empty-group",
+                    "description": "Ready for future repertoire.",
+                    "order": 20,
+                },
+            },
+        )
+
+        self.assertEqual(
+            set(outputs),
+            {
+                Path("_waiata/toia-mai.md"),
+                Path("_waiata/versions/toia-mai--o-wairoa.md"),
+                Path("_groups/o-wairoa-waiata-wednesday.md"),
+                Path("_groups/empty-group.md"),
+            },
+        )
+        canonical = outputs[Path("_waiata/toia-mai.md")]
+        version_page = outputs[Path("_waiata/versions/toia-mai--o-wairoa.md")]
+        group_page = outputs[Path("_groups/o-wairoa-waiata-wednesday.md")]
+        self.assertIn('record_type: "waiata"', canonical)
+        self.assertIn('version_count: 1', canonical)
+        self.assertIn('version_label: "Ō Wairoa"', canonical)
+        self.assertIn('groups:', canonical)
+        self.assertIn('name: "Ō Wairoa Marae Waiata Wednesday"', canonical)
+        self.assertIn("Tōia mai te waka", canonical)
+        self.assertIn('record_type: "version"', version_page)
+        self.assertIn('permalink: "/waiata/toia-mai/o-wairoa/"', version_page)
+        self.assertIn('layout: group', group_page)
+        self.assertIn('title: "Ō Wairoa Marae Waiata Wednesday"', group_page)
+        self.assertIn('description: "Wednesday evening waiata practice."', group_page)
+        self.assertIn('version_url: "/waiata/toia-mai/o-wairoa/"', group_page)
+        self.assertIn(
+            'title: "Group without public waiata"',
+            outputs[Path("_groups/empty-group.md")],
+        )
+
+    def test_version_pages_include_only_their_own_groups(self):
+        def prop(kind, value):
+            if kind == "title":
+                return {"type": kind, kind: [{"plain_text": value}]}
+            if kind == "rich_text":
+                return {"type": kind, kind: [{"plain_text": value}] if value else []}
+            return {"type": kind, kind: value}
+
+        parent = {"id": "parent", "properties": {
+            "Name": prop("title", "Two versions"), "Record Type": prop("select", {"name": "Waiata"}),
+            "Public": prop("checkbox", True), "Website Slug": prop("rich_text", "two-versions"),
+        }}
+        versions = []
+        for number, group_id in ((1, "group-1"), (2, "group-2")):
+            versions.append({"id": f"version-{number}", "properties": {
+                "Name": prop("title", f"Version {number}"), "Record Type": prop("select", {"name": "Version"}),
+                "Parent Waiata": prop("relation", [{"id": "parent"}]),
+                "Version Name": prop("rich_text", f"Version {number}"),
+                "Version Slug": prop("rich_text", f"version-{number}"),
+                "Default Version": prop("checkbox", number == 1), "Public": prop("checkbox", True),
+                "Groups": prop("relation", [{"id": group_id}]),
+            }})
+        groups = {
+            "group-1": {"name": "First group", "slug": "first-group", "description": "", "order": 1},
+            "group-2": {"name": "Second group", "slug": "second-group", "description": "", "order": 2},
+        }
+        outputs = notion_waiata.build_structured_outputs([parent, *versions], groups)
+        canonical = outputs[Path("_waiata/two-versions.md")]
+        first = outputs[Path("_waiata/versions/two-versions--version-1.md")]
+        second = outputs[Path("_waiata/versions/two-versions--version-2.md")]
+        self.assertIn('name: "First group"', canonical)
+        self.assertIn('name: "Second group"', canonical)
+        self.assertIn('name: "First group"', first)
+        self.assertNotIn('name: "Second group"', first)
+        self.assertIn('name: "Second group"', second)
+        self.assertNotIn('name: "First group"', second)
+
+    def test_build_structured_outputs_rejects_multiple_public_defaults(self):
+        parent = {
+            "id": "parent-1",
+            "properties": {
+                "Name": {"type": "title", "title": [{"plain_text": "Toia Mai"}]},
+                "Record Type": {"type": "select", "select": {"name": "Waiata"}},
+                "Public": {"type": "checkbox", "checkbox": True},
+                "Website Slug": {"type": "rich_text", "rich_text": [{"plain_text": "toia-mai"}]},
+            },
+        }
+        versions = []
+        for number in (1, 2):
+            versions.append(
+                {
+                    "id": f"version-{number}",
+                    "properties": {
+                        "Name": {"type": "title", "title": [{"plain_text": f"Version {number}"}]},
+                        "Record Type": {"type": "select", "select": {"name": "Version"}},
+                        "Parent Waiata": {"type": "relation", "relation": [{"id": "parent-1"}]},
+                        "Version Name": {"type": "rich_text", "rich_text": [{"plain_text": f"Version {number}"}]},
+                        "Version Slug": {"type": "rich_text", "rich_text": [{"plain_text": f"version-{number}"}]},
+                        "Default Version": {"type": "checkbox", "checkbox": True},
+                        "Groups": {"type": "relation", "relation": []},
+                        "Public": {"type": "checkbox", "checkbox": True},
+                    },
+                }
+            )
+
+        with self.assertRaisesRegex(ValueError, "Toia Mai.*multiple public default versions"):
+            notion_waiata.build_structured_outputs([parent, *versions], {})
+
+    def test_build_structured_outputs_requires_public_parent_and_version(self):
+        def row(row_id, record_type, public, **extra):
+            properties = {
+                "Name": {"type": "title", "title": [{"plain_text": extra.pop("name", row_id)}]},
+                "Record Type": {"type": "select", "select": {"name": record_type}},
+                "Public": {"type": "checkbox", "checkbox": public},
+            }
+            properties.update(extra)
+            return {"id": row_id, "properties": properties}
+
+        private_parent = row(
+            "private-parent",
+            "Waiata",
+            False,
+            name="Private parent",
+            **{"Website Slug": {"type": "rich_text", "rich_text": [{"plain_text": "private-parent"}]}},
+        )
+        private_parent_version = row(
+            "private-parent-version",
+            "Version",
+            True,
+            **{
+                "Parent Waiata": {"type": "relation", "relation": [{"id": "private-parent"}]},
+                "Version Name": {"type": "rich_text", "rich_text": [{"plain_text": "Public child"}]},
+                "Default Version": {"type": "checkbox", "checkbox": True},
+            },
+        )
+        public_parent = row(
+            "public-parent",
+            "Waiata",
+            True,
+            name="No public version",
+            **{"Website Slug": {"type": "rich_text", "rich_text": [{"plain_text": "no-public-version"}]}},
+        )
+        private_version = row(
+            "private-version",
+            "Version",
+            False,
+            **{
+                "Parent Waiata": {"type": "relation", "relation": [{"id": "public-parent"}]},
+                "Version Name": {"type": "rich_text", "rich_text": [{"plain_text": "Private child"}]},
+                "Default Version": {"type": "checkbox", "checkbox": True},
+            },
+        )
+
+        outputs = notion_waiata.build_structured_outputs(
+            [private_parent, private_parent_version, public_parent, private_version], {}
+        )
+
+        self.assertEqual(outputs, {})
+
+    def test_sync_outputs_removes_only_stale_notion_generated_files(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            waiata_dir = root / "_waiata"
+            waiata_dir.mkdir()
+            stale = waiata_dir / "stale.md"
+            stale.write_text("---\nsource_of_truth: notion\n---\nOld", encoding="utf-8")
+            handmade = waiata_dir / "handmade.md"
+            handmade.write_text("---\ntitle: Handmade\n---\nKeep", encoding="utf-8")
+            groups_dir = root / "_groups"
+            groups_dir.mkdir()
+            stale_group = groups_dir / "stale-group.md"
+            stale_group.write_text("---\nsource_of_truth: notion\n---\nOld group", encoding="utf-8")
+            imports_dir = waiata_dir / "_imports"
+            imports_dir.mkdir()
+            legacy_import = imports_dir / "legacy.md"
+            legacy_import.write_text(
+                "---\npublic: false\nsource: PowerPoint import\ntags: [ppt-import]\n---\nLegacy import",
+                encoding="utf-8",
+            )
+            unmanaged_import = imports_dir / "unmanaged.md"
+            unmanaged_import.write_text("---\npublic: false\n---\nKeep", encoding="utf-8")
+            expected = Path("_waiata/current.md")
+
+            written, removed = notion_waiata.sync_outputs(
+                root,
+                {expected: "---\nsource_of_truth: notion\n---\nCurrent"},
+            )
+
+            self.assertEqual(written, [expected])
+            self.assertEqual(
+                removed,
+                [
+                    Path("_groups/stale-group.md"),
+                    Path("_waiata/_imports/legacy.md"),
+                    Path("_waiata/stale.md"),
+                ],
+            )
+            self.assertFalse(stale.exists())
+            self.assertFalse(stale_group.exists())
+            self.assertFalse(legacy_import.exists())
+            self.assertTrue(unmanaged_import.exists())
+            self.assertTrue(handmade.exists())
+            self.assertTrue((root / expected).exists())
+
+    def test_sync_outputs_refuses_to_overwrite_handmade_file(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            target = root / "_waiata" / "same.md"
+            target.parent.mkdir()
+            target.write_text("---\ntitle: Handmade\n---\nKeep", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "handmade"):
+                notion_waiata.sync_outputs(
+                    root,
+                    {Path("_waiata/same.md"): "---\nsource_of_truth: notion\n---\nGenerated"},
+                )
+            self.assertIn("Keep", target.read_text(encoding="utf-8"))
+
+    def test_validate_structured_rows_rejects_partial_migration(self):
+        rows = [
+            {"id": "typed", "properties": {"Name": {"type": "title", "title": [{"plain_text": "Typed"}]}, "Record Type": {"type": "select", "select": {"name": "Waiata"}}}},
+            {"id": "untyped", "properties": {"Name": {"type": "title", "title": [{"plain_text": "Untyped"}]}, "Record Type": {"type": "select", "select": None}}},
+        ]
+        with self.assertRaisesRegex(ValueError, "partially migrated"):
+            notion_waiata.validate_structured_rows(rows)
+        with self.assertRaisesRegex(ValueError, "disabled after the version migration"):
+            notion_waiata.ensure_legacy_push_allowed([rows[0]])
+
+    def test_build_legacy_outputs_rejects_duplicate_paths_and_slugs(self):
+        def legacy_row(row_id, path, slug):
+            return {"id": row_id, "properties": {
+                "Name": {"type": "title", "title": [{"plain_text": row_id}]},
+                "Website Slug": {"type": "rich_text", "rich_text": [{"plain_text": slug}]},
+                "Website Path": {"type": "rich_text", "rich_text": [{"plain_text": path}]},
+                "Public": {"type": "checkbox", "checkbox": True},
+            }}
+        with self.assertRaisesRegex(ValueError, "duplicate legacy output path"):
+            notion_waiata.build_legacy_outputs([
+                legacy_row("one", "same.md", "one"), legacy_row("two", "same.md", "two")
+            ])
+        with self.assertRaisesRegex(ValueError, "duplicate public waiata slug"):
+            notion_waiata.build_legacy_outputs([
+                legacy_row("one", "one.md", "same"), legacy_row("two", "two.md", "same")
+            ])
+
+    def test_build_group_index_keeps_only_public_groups(self):
+        rows = [
+            {
+                "id": "public-group",
+                "properties": {
+                    "Name": {"type": "title", "title": [{"plain_text": "Ō Wairoa"}]},
+                    "Website Slug": {"type": "rich_text", "rich_text": [{"plain_text": "o-wairoa"}]},
+                    "Public": {"type": "checkbox", "checkbox": True},
+                },
+            },
+            {
+                "id": "private-group",
+                "properties": {
+                    "Name": {"type": "title", "title": [{"plain_text": "Private"}]},
+                    "Website Slug": {"type": "rich_text", "rich_text": [{"plain_text": "private"}]},
+                    "Public": {"type": "checkbox", "checkbox": False},
+                },
+            },
+        ]
+
+        self.assertEqual(
+            notion_waiata.build_group_index(rows),
+            {
+                "public-group": {
+                    "name": "Ō Wairoa",
+                    "slug": "o-wairoa",
+                    "description": "",
+                    "order": 999,
+                }
+            },
+        )
 
 
 if __name__ == "__main__":

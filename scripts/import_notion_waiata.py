@@ -12,7 +12,9 @@ import json
 import os
 import re
 import sys
+import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -21,7 +23,9 @@ import yaml
 
 DATA_SOURCE_ID = "298090a1-a19f-8012-91ca-000bb1fe288c"
 DATABASE_ID = "298090a1-a19f-807d-b3e3-d3d963b56021"
-NOTION_VERSION = "2025-09-03"
+GROUP_DATA_SOURCE_ID = "41c090a1-a19f-8014-b71c-000b2a73c8cb"
+GROUP_DATABASE_ID = "41c090a1-a19f-8042-814a-f42c5bfa75f1"
+NOTION_VERSION = "2026-03-11"
 MAX_RICH_TEXT_CHARS = 1900
 
 
@@ -40,20 +44,24 @@ def notion_request(path: str, token: str, method: str = "GET", payload: dict[str
         return json.load(response)
 
 
-def query_rows(token: str) -> list[dict[str, Any]]:
+def query_data_source_rows(data_source_id: str, token: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     cursor = None
     while True:
-        payload: dict[str, Any] = {}
+        payload: dict[str, Any] = {"page_size": 100}
         if cursor:
             payload["start_cursor"] = cursor
-        response = notion_request(f"data_sources/{DATA_SOURCE_ID}/query", token, "POST", payload)
+        response = notion_request(f"data_sources/{data_source_id}/query", token, "POST", payload)
         rows.extend(response.get("results", []))
         if not response.get("has_more"):
             return rows
         cursor = response.get("next_cursor")
         if not cursor:
             return rows
+
+
+def query_rows(token: str) -> list[dict[str, Any]]:
+    return query_data_source_rows(DATA_SOURCE_ID, token)
 
 
 def rich_text_value(property_value: dict[str, Any] | None) -> str:
@@ -79,6 +87,30 @@ def property_value(properties: dict[str, Any], name: str) -> Any:
     if kind == "relation":
         return [item.get("id") for item in value.get(kind, [])]
     return ""
+
+
+def build_group_index(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    groups: dict[str, dict[str, Any]] = {}
+    seen_slugs: set[str] = set()
+    for row in rows:
+        props = row.get("properties", {})
+        if property_value(props, "Public") is not True:
+            continue
+        name = str(property_value(props, "Name") or "").strip()
+        if not name:
+            continue
+        slug = validate_slug(str(property_value(props, "Website Slug") or ""), "group Website Slug")
+        if slug in seen_slugs:
+            raise ValueError(f"duplicate public group slug: {slug}")
+        seen_slugs.add(slug)
+        order = property_value(props, "Display Order")
+        groups[row["id"]] = {
+            "name": name,
+            "slug": slug,
+            "description": str(property_value(props, "Description") or ""),
+            "order": order if order not in (None, "") else 999,
+        }
+    return groups
 
 
 def chunk_text(value: str) -> list[dict[str, Any]]:
@@ -120,7 +152,62 @@ def meaning_text(body: str) -> str:
 
 
 def normalise_title(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", value.casefold())
+    folded = unicodedata.normalize("NFKD", value.casefold())
+    return re.sub(
+        r"[^a-z0-9]+", "", "".join(character for character in folded if not unicodedata.combining(character))
+    )
+
+
+def validate_slug(value: str, label: str) -> str:
+    value = str(value or "").strip()
+    if (
+        not value
+        or value in {".", ".."}
+        or value.startswith("-")
+        or value.endswith("-")
+        or any(not (character.isalnum() or character == "-") for character in value)
+    ):
+        raise ValueError(f"invalid {label}: {value!r}")
+    return value
+
+
+def safe_markdown_path(value: str) -> Path:
+    if "\\" in value:
+        raise ValueError(f"invalid Website Path: {value!r}")
+    path = Path(value)
+    if path.is_absolute() or path.suffix != ".md" or any(part in {"", ".", ".."} for part in path.parts):
+        raise ValueError(f"invalid Website Path: {value!r}")
+    return path
+
+
+def safe_external_url(value: Any, label: str) -> str:
+    value = str(value or "").strip()
+    if not value:
+        return ""
+    if value.startswith("/") and not value.startswith("//"):
+        return value
+    parsed = urllib.parse.urlsplit(value)
+    if parsed.scheme in {"http", "https"} and parsed.netloc:
+        return value
+    raise ValueError(f"invalid {label}: {value!r}")
+
+
+def validate_structured_rows(rows: list[dict[str, Any]]) -> None:
+    named_untyped = [
+        row
+        for row in rows
+        if property_value(row.get("properties", {}), "Name")
+        and not property_value(row.get("properties", {}), "Record Type")
+    ]
+    if named_untyped:
+        raise ValueError("Waiata database is partially migrated; refusing destructive sync")
+
+
+def ensure_legacy_push_allowed(rows: list[dict[str, Any]]) -> None:
+    if any(property_value(row.get("properties", {}), "Record Type") for row in rows):
+        raise ValueError(
+            "--push-existing is disabled after the version migration; edit parent and version records in Notion"
+        )
 
 
 def split_front_matter(text: str) -> tuple[dict[str, Any], str]:
@@ -193,6 +280,7 @@ def extract_lyrics(body: str) -> str:
 def push_existing(repo_root: Path, token: str, dry_run: bool = False) -> tuple[int, int]:
     existing = read_existing_waiata(repo_root, public_only=False)
     rows = query_rows(token)
+    ensure_legacy_push_allowed(rows)
     by_path = {property_value(row.get("properties", {}), "Website Path"): row for row in rows}
     by_title = {normalise_title(property_value(row.get("properties", {}), "Name")): row for row in rows}
     created = updated = 0
@@ -213,7 +301,7 @@ def push_existing(repo_root: Path, token: str, dry_run: bool = False) -> tuple[i
                     "pages",
                     token,
                     "POST",
-                    {"parent": {"database_id": DATABASE_ID}, "properties": properties},
+                    {"parent": {"type": "data_source_id", "data_source_id": DATA_SOURCE_ID}, "properties": properties},
                 )
                 by_title[normalise_title(title)] = created_page
                 by_path[relative_path] = created_page
@@ -251,27 +339,31 @@ def assembled_body(props: dict[str, Any]) -> str:
         ("Notes", property_value(props, "Notes")),
     ]
     if not any(str(value or "").strip() for _, value in sections):
-        return str(property_value(props, "Website Body Markdown") or "")
+        fallback = html.escape(str(property_value(props, "Website Body Markdown") or ""), quote=False)
+        return "\n".join(line.rstrip() for line in fallback.splitlines())
     output = []
     for heading, value in sections:
         value = str(value or "").strip()
         if not value:
             continue
+        if heading != "Kupu":
+            value = html.escape(value, quote=False)
         if heading == "Kupu" and not value.lstrip().lower().startswith("<pre"):
             value = f'<pre class="lyrics">\n{value}\n</pre>'
         elif heading == "Meaning" and not value.lstrip().lower().startswith("<div"):
             value = f'<div class="meaning">\n{value}\n</div>'
         output.append(f"## {heading}\n{value}")
-    return "\n\n" + "\n\n".join(output) + "\n"
+    return "\n".join(line.rstrip() for line in ("\n\n" + "\n\n".join(output) + "\n").splitlines()) + "\n"
 
 
 def build_markdown(row: dict[str, Any]) -> tuple[Path, str]:
     props = row.get("properties", {})
     title = str(property_value(props, "Name") or "Untitled waiata")
-    slug = str(property_value(props, "Website Slug") or normalise_title(title))
+    slug = validate_slug(str(property_value(props, "Website Slug") or normalise_title(title)), "waiata slug")
     filename = str(property_value(props, "Website Path") or f"{slug}.md")
     if not filename.endswith(".md"):
         filename += ".md"
+    relative_path = safe_markdown_path(filename)
     tags = property_value(props, "Tags") or []
     if isinstance(tags, str):
         tags = [tags]
@@ -289,33 +381,298 @@ def build_markdown(row: dict[str, Any]) -> tuple[Path, str]:
         f"source: {yaml_scalar(property_value(props, 'Source'))}",
         f"featured: {'true' if property_value(props, 'Featured') else 'false'}",
         f"public: {'true' if property_value(props, 'Public') else 'false'}",
-        f"audio: {yaml_scalar(property_value(props, 'Audio URL'))}",
-        f"pdf: {yaml_scalar(property_value(props, 'PDF URL'))}",
-        f"video_url: {yaml_scalar(property_value(props, 'Video URL'))}",
-        f"image: {yaml_scalar(property_value(props, 'Image URL'))}",
+        f"audio: {yaml_scalar(safe_external_url(property_value(props, 'Audio URL'), 'Audio URL'))}",
+        f"pdf: {yaml_scalar(safe_external_url(property_value(props, 'PDF URL'), 'PDF URL'))}",
+        f"video_url: {yaml_scalar(safe_external_url(property_value(props, 'Video URL'), 'Video URL'))}",
+        f"image: {yaml_scalar(safe_external_url(property_value(props, 'Image URL'), 'Image URL'))}",
         f"order: {order if order is not None else 999}",
         f"notion_page_id: {yaml_scalar(row['id'])}",
         "source_of_truth: notion",
         "---",
     ]
     body = assembled_body(props)
-    return Path("_waiata") / filename, "\n".join(front_matter) + body
+    return Path("_waiata") / relative_path, "\n".join(front_matter) + body
 
 
-def pull_public(repo_root: Path, token: str, dry_run: bool = False) -> tuple[int, list[Path]]:
-    rows = query_rows(token)
-    written: list[Path] = []
+def build_legacy_outputs(rows: list[dict[str, Any]]) -> dict[Path, str]:
+    outputs: dict[Path, str] = {}
+    seen_slugs: set[str] = set()
     for row in rows:
         props = row.get("properties", {})
         if property_value(props, "Public") is not True:
             continue
+        slug = validate_slug(
+            str(property_value(props, "Website Slug") or normalise_title(str(property_value(props, "Name") or ""))),
+            "public waiata slug",
+        )
+        if slug in seen_slugs:
+            raise ValueError(f"duplicate public waiata slug: {slug}")
+        seen_slugs.add(slug)
         relative_path, content = build_markdown(row)
-        path = repo_root / relative_path
-        if not dry_run:
+        if relative_path in outputs:
+            raise ValueError(f"duplicate legacy output path: {relative_path}")
+        outputs[relative_path] = content
+    return outputs
+
+
+def build_structured_outputs(
+    rows: list[dict[str, Any]], groups_by_id: dict[str, dict[str, Any]]
+) -> dict[Path, str]:
+    parents = {
+        row["id"]: row
+        for row in rows
+        if property_value(row.get("properties", {}), "Record Type") == "Waiata"
+    }
+    versions_by_parent: dict[str, list[dict[str, Any]]] = {parent_id: [] for parent_id in parents}
+    for row in rows:
+        props = row.get("properties", {})
+        if property_value(props, "Record Type") != "Version":
+            continue
+        for parent_id in property_value(props, "Parent Waiata") or []:
+            if parent_id in versions_by_parent:
+                versions_by_parent[parent_id].append(row)
+
+    outputs: dict[Path, str] = {}
+    group_repertoire: dict[str, dict[str, Any]] = {}
+    seen_parent_slugs: set[str] = set()
+
+    def add_output(path: Path, content: str) -> None:
+        if path in outputs:
+            raise ValueError(f"duplicate generated output path: {path}")
+        outputs[path] = content
+
+    for parent_id, parent in parents.items():
+        parent_props = parent.get("properties", {})
+        if property_value(parent_props, "Public") is not True:
+            continue
+        public_versions = [
+            version
+            for version in versions_by_parent[parent_id]
+            if property_value(version.get("properties", {}), "Public") is True
+        ]
+        if not public_versions:
+            continue
+        defaults = [
+            version
+            for version in public_versions
+            if property_value(version.get("properties", {}), "Default Version") is True
+        ]
+        title = str(property_value(parent_props, "Name") or "Untitled waiata")
+        if len(defaults) > 1:
+            raise ValueError(f"{title} has multiple public default versions")
+        if not defaults and len(public_versions) > 1:
+            raise ValueError(f"{title} has multiple public versions but no default version")
+        default_version = defaults[0] if defaults else public_versions[0]
+        parent_slug = validate_slug(
+            str(property_value(parent_props, "Website Slug") or ""), "public waiata Website Slug"
+        )
+        if parent_slug in seen_parent_slugs:
+            raise ValueError(f"duplicate public waiata slug: {parent_slug}")
+        seen_parent_slugs.add(parent_slug)
+        order = property_value(parent_props, "Display Order")
+        tags = property_value(parent_props, "Tags") or []
+        if isinstance(tags, str):
+            tags = [tags]
+
+        version_metadata = []
+        for version in public_versions:
+            version_props = version.get("properties", {})
+            label = str(property_value(version_props, "Version Name") or property_value(version_props, "Name") or "Version")
+            version_slug = validate_slug(
+                str(property_value(version_props, "Version Slug") or ""), "public Version Slug"
+            )
+            group_items = [groups_by_id[group_id] for group_id in property_value(version_props, "Groups") or [] if group_id in groups_by_id]
+            version_metadata.append(
+                {
+                    "row": version,
+                    "label": label,
+                    "slug": version_slug,
+                    "url": f"/waiata/{parent_slug}/{version_slug}/",
+                    "default": version["id"] == default_version["id"],
+                    "groups": group_items,
+                }
+            )
+
+        def render(version_item: dict[str, Any], record_type: str, permalink: str | None = None) -> str:
+            version = version_item["row"]
+            version_props = version.get("properties", {})
+            all_groups: list[dict[str, str]] = []
+            seen_group_slugs: set[str] = set()
+            for item in version_metadata:
+                for group in item["groups"]:
+                    if group["slug"] not in seen_group_slugs:
+                        all_groups.append(group)
+                        seen_group_slugs.add(group["slug"])
+            display_groups = all_groups if record_type == "waiata" else version_item["groups"]
+            front_matter = [
+                "---",
+                "layout: waiata",
+                f"title: {yaml_scalar(title)}",
+                f"title_en: {yaml_scalar('')}",
+                f"slug: {yaml_scalar(parent_slug)}",
+                f"record_type: {yaml_scalar(record_type)}",
+                f"version_label: {yaml_scalar(version_item['label'])}",
+                f"version_slug: {yaml_scalar(version_item['slug'])}",
+                f"version_count: {len(version_metadata)}",
+                f"category: {yaml_scalar(property_value(parent_props, 'Category'))}",
+                "tags:",
+                *[f"  - {yaml_scalar(tag)}" for tag in tags],
+                "groups:",
+                *[line for group in display_groups for line in (f"  - name: {yaml_scalar(group['name'])}", f"    slug: {yaml_scalar(group['slug'])}")],
+                "versions:",
+                *[
+                    line
+                    for item in version_metadata
+                    for line in (
+                        f"  - label: {yaml_scalar(item['label'])}",
+                        f"    slug: {yaml_scalar(item['slug'])}",
+                        f"    url: {yaml_scalar(item['url'])}",
+                        f"    default: {'true' if item['default'] else 'false'}",
+                    )
+                ],
+                f"composer: {yaml_scalar(property_value(parent_props, 'Artist'))}",
+                f"source: {yaml_scalar(property_value(version_props, 'Source'))}",
+                f"featured: {'true' if property_value(parent_props, 'Featured') else 'false'}",
+                "public: true",
+                f"audio: {yaml_scalar(safe_external_url(property_value(version_props, 'Audio URL'), 'Audio URL'))}",
+                f"pdf: {yaml_scalar(safe_external_url(property_value(version_props, 'PDF URL'), 'PDF URL'))}",
+                f"video_url: {yaml_scalar(safe_external_url(property_value(version_props, 'Video URL'), 'Video URL'))}",
+                f"image: {yaml_scalar(safe_external_url(property_value(version_props, 'Image URL'), 'Image URL'))}",
+                f"order: {order if order not in (None, '') else 999}",
+                f"notion_page_id: {yaml_scalar(parent_id)}",
+                f"notion_version_page_id: {yaml_scalar(version['id'])}",
+                "source_of_truth: notion",
+            ]
+            if permalink:
+                front_matter.append(f"permalink: {yaml_scalar(permalink)}")
+            front_matter.append("---")
+            return "\n".join(front_matter) + assembled_body(version_props)
+
+        default_item = next(item for item in version_metadata if item["default"])
+        add_output(Path("_waiata") / f"{parent_slug}.md", render(default_item, "waiata"))
+        for item in version_metadata:
+            add_output(
+                Path("_waiata") / "versions" / f"{parent_slug}--{item['slug']}.md",
+                render(item, "version", item["url"]),
+            )
+            for group in item["groups"]:
+                repertoire = group_repertoire.setdefault(
+                    group["slug"], {"group": group, "waiata": []}
+                )
+                repertoire["waiata"].append(
+                    {
+                        "title": title,
+                        "category": property_value(parent_props, "Category"),
+                        "version_label": item["label"],
+                        "version_url": item["url"],
+                        "order": order if order is not None else 999,
+                    }
+                )
+
+    for group in groups_by_id.values():
+        group_repertoire.setdefault(group["slug"], {"group": group, "waiata": []})
+
+    ordered_repertoire = sorted(
+        group_repertoire.items(),
+        key=lambda item: (item[1]["group"].get("order", 999), item[1]["group"]["name"].casefold()),
+    )
+    for group_slug, repertoire in ordered_repertoire:
+        group = repertoire["group"]
+        validate_slug(group_slug, "group Website Slug")
+        waiata = sorted(repertoire["waiata"], key=lambda item: (item["order"], item["title"].casefold()))
+        front_matter = [
+            "---",
+            "layout: group",
+            f"title: {yaml_scalar(group['name'])}",
+            f"slug: {yaml_scalar(group_slug)}",
+            f"permalink: {yaml_scalar(f'/groups/{group_slug}/')}",
+            f"description: {yaml_scalar(group.get('description', ''))}",
+            "public: true",
+            "waiata:",
+            *[
+                line
+                for item in waiata
+                for line in (
+                    f"  - title: {yaml_scalar(item['title'])}",
+                    f"    category: {yaml_scalar(item['category'])}",
+                    f"    version_label: {yaml_scalar(item['version_label'])}",
+                    f"    version_url: {yaml_scalar(item['version_url'])}",
+                )
+            ],
+            "source_of_truth: notion",
+            "---",
+            "",
+        ]
+        add_output(Path("_groups") / f"{group_slug}.md", "\n".join(front_matter))
+    return outputs
+
+
+def sync_outputs(
+    repo_root: Path, outputs: dict[Path, str], dry_run: bool = False
+) -> tuple[list[Path], list[Path]]:
+    for relative_path in outputs:
+        candidate = (repo_root / relative_path).resolve()
+        if not candidate.is_relative_to(repo_root.resolve()):
+            raise ValueError(f"generated output escapes repository: {relative_path}")
+        if relative_path.parts[0] not in {"_waiata", "_groups"}:
+            raise ValueError(f"generated output is outside managed collections: {relative_path}")
+        if candidate.exists():
+            try:
+                metadata, _ = split_front_matter(candidate.read_text(encoding="utf-8"))
+            except ValueError:
+                metadata = {}
+            if metadata.get("source_of_truth") != "notion":
+                raise ValueError(f"refusing to overwrite handmade file: {relative_path}")
+    expected = set(outputs)
+    stale: list[Path] = []
+    for relative_dir in (Path("_groups"), Path("_waiata")):
+        content_dir = repo_root / relative_dir
+        if not content_dir.exists():
+            continue
+        for path in sorted(content_dir.rglob("*.md")):
+            relative_path = path.relative_to(repo_root)
+            if relative_path in expected or path.name == "sample-waiata.md":
+                continue
+            try:
+                metadata, _ = split_front_matter(path.read_text(encoding="utf-8"))
+            except ValueError:
+                continue
+            if relative_path.parts[:2] == ("_waiata", "_imports"):
+                tags = metadata.get("tags") or []
+                if metadata.get("source") == "PowerPoint import" or "ppt-import" in tags:
+                    stale.append(relative_path)
+                continue
+            if metadata.get("source_of_truth") == "notion":
+                stale.append(relative_path)
+    stale.sort()
+    if not dry_run:
+        for relative_path in stale:
+            (repo_root / relative_path).unlink()
+        for relative_path, content in outputs.items():
+            path = repo_root / relative_path
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
-        written.append(relative_path)
-    return len(written), written
+    return sorted(outputs), stale
+
+
+def pull_public(repo_root: Path, token: str, dry_run: bool = False) -> tuple[int, list[Path], list[Path]]:
+    rows = query_rows(token)
+    structured = any(property_value(row.get("properties", {}), "Record Type") for row in rows)
+    if structured:
+        validate_structured_rows(rows)
+        group_rows = query_data_source_rows(GROUP_DATA_SOURCE_ID, token)
+        outputs = build_structured_outputs(rows, build_group_index(group_rows))
+        written, removed = sync_outputs(repo_root, outputs, dry_run)
+        canonical_count = sum(
+            1
+            for path in outputs
+            if path.parts[0] == "_waiata" and "versions" not in path.parts
+        )
+        return canonical_count, written, removed
+
+    outputs = build_legacy_outputs(rows)
+    written, removed = sync_outputs(repo_root, outputs, dry_run)
+    return len(outputs), written, removed
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -336,10 +693,16 @@ def main(argv: list[str] | None = None) -> int:
             created, updated = push_existing(args.repo_root, token, args.dry_run)
             print(f"push_existing: created={created} updated={updated}")
         if args.pull:
-            count, paths = pull_public(args.repo_root, token, args.dry_run)
-            print(f"pull: public={count} files={','.join(str(path) for path in paths)}")
+            count, paths, removed = pull_public(args.repo_root, token, args.dry_run)
+            print(
+                f"pull: public={count} files={','.join(str(path) for path in paths)} "
+                f"removed={','.join(str(path) for path in removed)}"
+            )
     except urllib.error.HTTPError as error:
         print(f"Notion API error {error.code}: {error.read().decode('utf-8', 'replace')}", file=sys.stderr)
+        return 1
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
         return 1
     return 0
 

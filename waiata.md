@@ -7,7 +7,8 @@ permalink: /waiata/
 
 ## Featured
 <div class="waiata-list">
-  {% assign featured = site.waiata | where: "public", true | where: "featured", true | sort: "order" %}
+  {% assign waiata_parents = site.waiata | where: "public", true | where: "record_type", "waiata" %}
+  {% assign featured = waiata_parents | where: "featured", true | sort: "order" %}
   {% if featured.size > 0 %}
     {% for waiata in featured limit:6 %}
       {% include waiata-card.html waiata=waiata %}
@@ -28,9 +29,20 @@ permalink: /waiata/
     <label for="waiata-category">Category</label>
     <select id="waiata-category">
       <option value="">All</option>
-      {% assign cats = site.waiata | where: "public", true | map: "category" | uniq | sort %}
+      {% assign cats = waiata_parents | map: "category" | uniq | sort %}
       {% for c in cats %}
         {% if c %}<option value="{{ c }}">{{ c }}</option>{% endif %}
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="field">
+    <label for="waiata-group">Group</label>
+    <select id="waiata-group">
+      <option value="">All</option>
+      {% assign groups = site.groups | where: "public", true | sort: "title" %}
+      {% for group in groups %}
+        <option value="{{ group.slug | escape }}">{{ group.title | escape }}</option>
       {% endfor %}
     </select>
   </div>
@@ -40,8 +52,8 @@ permalink: /waiata/
     <select id="waiata-tag">
       <option value="">All</option>
       {% assign tags = "" | split: "" %}
-      {% for w in site.waiata %}
-        {% if w.public == true and w.tags %}
+      {% for w in waiata_parents %}
+        {% if w.tags %}
           {% assign tags = tags | concat: w.tags %}
         {% endif %}
       {% endfor %}
@@ -61,7 +73,7 @@ permalink: /waiata/
 <hr style="border:none; border-top:1px solid var(--border); margin: 1.2rem 0">
 
 <div class="waiata-list" id="waiata-all-list">
-  {% assign waiata_public = site.waiata | where: "public", true | sort: "order" %}
+  {% assign waiata_public = waiata_parents | sort: "order" %}
   {% for waiata in waiata_public %}
     {% include waiata-card.html waiata=waiata %}
   {% endfor %}

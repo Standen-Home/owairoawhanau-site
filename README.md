@@ -10,11 +10,9 @@ Public waiata are now maintained in the shared Notion **Waiata Songs** database 
 imported into `_waiata/` for the Jekyll build. The generated files retain the Notion
 page ID in front matter so records can be matched safely.
 
-To seed or refresh Notion from the existing public Markdown during migration:
-
-```bash
-NOTION_API_KEY=... python3 scripts/import_notion_waiata.py --push-existing
-```
+The one-time Markdown-to-Notion seed completed before the parent/version migration.
+`--push-existing` is now deliberately disabled for waiata because generated canonical
+and version files must not write back over the structured Notion records.
 
 To pull public Notion records into the repository:
 
@@ -38,10 +36,18 @@ NOTION_API_KEY=... python3 scripts/import_notion_resources.py --pull
 The resource importer preserves the page body Markdown, website path, and stable
 Notion page ID in generated front matter.
 
-### Add a new waiata
-1. Create a new row in the Notion **Waiata Songs** database.
-2. Set `Public`, `Featured`, category, tags, and display order as needed.
-3. Fill the separate content fields: `Kaupapa`, `Kupu`, `Translation`, `Meaning`, and `Notes`.
+### Add a new waiata or version
+1. Create a parent row in the Notion **Waiata Songs** database and set `Record Type` to `Waiata`.
+2. Put shared information on the parent: `Name`, category, artist/composer, tags, website slug, featured setting, public setting, and display order.
+3. Add a sub-item beneath the parent and set its `Record Type` to `Version`. Every waiata needs at least one version sub-item, even when only one version is currently known.
+4. On the version, set:
+   - `Parent Waiata`
+   - `Version Name` and `Version Slug`
+   - `Groups`
+   - `Review Status`
+   - `Public`
+   - exactly one public version as `Default Version`
+5. Fill the version content fields: `Kaupapa`, `Kupu`, `Translation`, `Meaning`, and `Notes`.
    `Kupu` is the lyrics field; the importer adds the website formatting around it.
    Format kāea/caller text as **bold directly in Notion**, for example:
 
@@ -51,17 +57,18 @@ Notion page ID in generated front matter.
    ```
 
    Select the kāea line (or only the `Kāea:` label) and apply Notion's **Bold** formatting. Typing double asterisks may cause Notion to apply the bold formatting and remove the visible asterisks; that is expected, and the importer preserves the resulting Notion bold annotation on the website.
-4. Add media URLs in the matching Notion fields:
+6. Add version-specific media URLs in the matching Notion fields:
    - `Audio URL`
    - `PDF URL`
    - `Video URL`
    - `Image URL`
-5. Run the Notion import, or wait for the scheduled GitHub Action.
+7. Run the Notion import, or wait for the scheduled GitHub Action.
 
-The Markdown files in `_waiata/` and `_resources/` are generated deploy output;
-edit the Notion records rather than editing those files directly.
+The website creates one canonical page for each public parent, a direct page for each public version, and a landing page for every public group. A waiata is published only when both its parent and at least one version have `Public` checked. Unpublishing a parent or version removes its generated website file during the next import.
 
-**Tip:** set the Notion `Public` checkbox to show a waiata on the website. Leave it unchecked for whānau-only content.
+Group records are maintained in the shared Notion **Waiata Groups** database. Relate groups to version sub-items rather than using tags for group membership.
+
+The Markdown files in `_waiata/`, `_waiata/versions/`, and `_groups/` are generated deploy output; edit the Notion records rather than editing those files directly.
 
 ### Add a pānui (news post)
 1. Add a file to `_posts/` named like `YYYY-MM-DD-title.md`.

@@ -3,11 +3,20 @@ layout: waiata
 title: "Toia Mai"
 title_en: ""
 slug: "toia-mai"
+record_type: "waiata"
+version_label: "Cockle Bay School version — group to confirm"
+version_slug: "cockle-bay-school"
+version_count: 1
 category: "Waiata"
 tags:
   - "beginner"
   - "practice-set"
-  - "cockle bay school kapa haka rōpū"
+groups:
+versions:
+  - label: "Cockle Bay School version — group to confirm"
+    slug: "cockle-bay-school"
+    url: "/waiata/toia-mai/cockle-bay-school/"
+    default: true
 composer: "Piri Poutapu"
 source: ""
 featured: false
@@ -17,7 +26,8 @@ pdf: ""
 video_url: "https://www.youtube.com/watch?v=1G_hIxdHvJQ&t=2s"
 image: ""
 order: 10
-notion_page_id: "298090a1-a19f-8059-8db0-ed36b8f2d8c7"
+notion_page_id: "421090a1-a19f-815d-b157-dc1f326c3e8c"
+notion_version_page_id: "298090a1-a19f-8059-8db0-ed36b8f2d8c7"
 source_of_truth: notion
 ---
 
@@ -32,7 +42,7 @@ Toia mai
 Kumea
   Kumea mai te waka nei
 Ki te tako
-  Ki te takotorangai 
+  Ki te takotorangai
   Takoto ai
 Tiriti
   Tiriti  te mana motuhake
@@ -47,7 +57,7 @@ Toia mai
 Kumea
   Kumea mai te waka nei
 Ki te tako
-  Ki te takotorangai 
+  Ki te takotorangai
   Takoto ai
 Tiriti
   Tiriti  te mana motuhake

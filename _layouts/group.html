@@ -1,0 +1,31 @@
+---
+layout: default
+---
+<section class="hero">
+  <div class="hero-box">
+    <h1 class="page-title">{{ page.title | escape }}</h1>
+    <div class="page-title-en">Waiata practised by this group</div>
+  </div>
+</section>
+
+<article class="prose">
+  {% if page.description and page.description != "" %}
+    <p class="lede">{{ page.description | escape }}</p>
+  {% endif %}
+
+  <p><a href="{{ '/waiata/' | relative_url }}">← All waiata</a></p>
+
+  {% if page.waiata and page.waiata.size > 0 %}
+    <div class="group-waiata-list">
+      {% for item in page.waiata %}
+        <article class="group-waiata-card">
+          <h2><a href="{{ item.version_url | relative_url | escape }}">{{ item.title | escape }}</a></h2>
+          <p><strong>Version:</strong> {{ item.version_label | escape }}</p>
+          {% if item.category and item.category != "" %}<span class="badge">{{ item.category | escape }}</span>{% endif %}
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="note">No public waiata are linked to this group yet.</p>
+  {% endif %}
+</article>

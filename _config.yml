@@ -13,6 +13,9 @@ collections:
   waiata:
     output: true
     permalink: /waiata/:slug/
+  groups:
+    output: true
+    permalink: /groups/:slug/
   resources:
     output: true
     permalink: /resources/:slug/
@@ -35,6 +38,11 @@ defaults:
       type: "waiata"
     values:
       layout: waiata
+  - scope:
+      path: ""
+      type: "groups"
+    values:
+      layout: group
   - scope:
       path: ""
       type: "featured_events"

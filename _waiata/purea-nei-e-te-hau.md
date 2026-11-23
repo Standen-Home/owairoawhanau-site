@@ -3,10 +3,21 @@ layout: waiata
 title: "Purea nei e te hau"
 title_en: ""
 slug: "purea-nei-e-te-hau"
+record_type: "waiata"
+version_label: "Ō Wairoa version"
+version_slug: "o-wairoa"
+version_count: 1
 category: "Waiata"
 tags:
   - "waiata a ringa"
-  - "Waiata Wednesday Rōpū"
+groups:
+  - name: "Ō Wairoa Marae Waiata Wednesday"
+    slug: "o-wairoa-waiata-wednesday"
+versions:
+  - label: "Ō Wairoa version"
+    slug: "o-wairoa"
+    url: "/waiata/purea-nei-e-te-hau/o-wairoa/"
+    default: true
 composer: ""
 source: "PowerPoint import"
 featured: false
@@ -16,7 +27,8 @@ pdf: ""
 video_url: "https://www.youtube.com/watch?v=PlHxXz4yJvM"
 image: ""
 order: 45
-notion_page_id: "3c6090a1-a19f-8190-913d-d20326a69a2b"
+notion_page_id: "421090a1-a19f-8102-971a-ebf76518bdf1"
+notion_version_page_id: "3c6090a1-a19f-8190-913d-d20326a69a2b"
 source_of_truth: notion
 ---
 
@@ -29,9 +41,9 @@ source_of_truth: notion
   Hororia e te ua
 <strong>Whitiwhitia</strong>
   Whitiwhitia e te rā
-  Mahea ake ngā 
+  Mahea ake ngā
 <strong>Pōraruraru</strong>
-  Pōraruraru  
+  Pōraruraru
 <strong>Makere</strong>
   Makere ana ngā here.
 
@@ -41,7 +53,7 @@ source_of_truth: notion
   Ki ngā ao o te rangi
 <strong>Whitiwhitia</strong>
   Whitiwhitia e te rā
-  Mahea ake ngā 
+  Mahea ake ngā
 <strong>Pōraruraru</strong>
   Pōraruraru
   Makere ana ngā here,

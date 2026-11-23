@@ -3,12 +3,23 @@ layout: waiata
 title: "Ma wai ra"
 title_en: ""
 slug: "ma-wai-ra"
+record_type: "waiata"
+version_label: "Ō Wairoa version"
+version_slug: "o-wairoa"
+version_count: 1
 category: "Waiata"
 tags:
   - "waiata"
   - "Waiata Tautoko"
-  - "Waiata Wednesday Rōpū"
   - "Matariki"
+groups:
+  - name: "Ō Wairoa Marae Waiata Wednesday"
+    slug: "o-wairoa-waiata-wednesday"
+versions:
+  - label: "Ō Wairoa version"
+    slug: "o-wairoa"
+    url: "/waiata/ma-wai-ra/o-wairoa/"
+    default: true
 composer: ""
 source: "PowerPoint import"
 featured: true
@@ -18,7 +29,8 @@ pdf: ""
 video_url: ""
 image: ""
 order: 71
-notion_page_id: "3c6090a1-a19f-815c-b809-c815663f19f7"
+notion_page_id: "421090a1-a19f-8189-bb28-c2751d9154df"
+notion_version_page_id: "3c6090a1-a19f-815c-b809-c815663f19f7"
 source_of_truth: notion
 ---
 

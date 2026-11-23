@@ -3,8 +3,8 @@ layout: default
 ---
 <section class="hero">
   <div class="hero-box">
-    <h1 class="page-title">{{ page.title }}</h1>
-    {% if page.title_en %}<div class="page-title-en">{{ page.title_en }}</div>{% endif %}
+    <h1 class="page-title">{{ page.title | escape }}</h1>
+    {% if page.title_en %}<div class="page-title-en">{{ page.title_en | escape }}</div>{% endif %}
   </div>
 </section>
 
@@ -19,31 +19,56 @@ layout: default
   {% endif %}
 
   <p>
-    {% if page.category %}<span class="badge">{{ page.category }}</span>{% endif %}
-    {% for t in page.tags %}<span class="badge">{{ t }}</span>{% endfor %}
+    {% if page.category %}<span class="badge">{{ page.category | escape }}</span>{% endif %}
+    {% for t in page.tags %}<span class="badge">{{ t | escape }}</span>{% endfor %}
   </p>
 
   {% if page.composer and page.composer != "" %}
-    <p class="meta-line"><span class="meta-mi">Kaitito</span><span class="meta-en">Composer</span> <span class="meta-val">{{ page.composer }}</span></p>
+    <p class="meta-line"><span class="meta-mi">Kaitito</span><span class="meta-en">Composer</span> <span class="meta-val">{{ page.composer | escape }}</span></p>
   {% endif %}
   {% if page.source and page.source != "" %}
-    <p class="meta-line"><span class="meta-mi">Pūtake</span><span class="meta-en">Source</span> <span class="meta-val">{{ page.source }}</span></p>
+    <p class="meta-line"><span class="meta-mi">Pūtake</span><span class="meta-en">Source</span> <span class="meta-val">{{ page.source | escape }}</span></p>
+  {% endif %}
+
+  {% if page.version_label %}
+    <p class="waiata-current-version"><strong>Version:</strong> {{ page.version_label | escape }}</p>
+  {% endif %}
+
+  {% if page.versions and page.versions.size > 1 %}
+    <nav class="waiata-version-nav" aria-label="Waiata versions">
+      <span class="waiata-version-nav-label">Choose a version</span>
+      <div class="waiata-version-links">
+        {% for version in page.versions %}
+          <a class="btn{% if page.record_type == 'version' and version.slug == page.version_slug %} btn-primary{% endif %}"
+             href="{{ version.url | relative_url | escape }}"
+             {% if page.record_type == 'version' and version.slug == page.version_slug %}aria-current="page"{% endif %}>{{ version.label | escape }}</a>
+        {% endfor %}
+      </div>
+    </nav>
+  {% endif %}
+
+  {% if page.groups and page.groups.size > 0 %}
+    <p class="waiata-groups"><strong>Used by:</strong>
+      {% for group in page.groups %}
+        <a class="badge badge-link" href="{{ '/groups/' | append: group.slug | append: '/' | relative_url | escape }}">{{ group.name | escape }}</a>
+      {% endfor %}
+    </p>
   {% endif %}
 
   {% if page.audio and page.audio != "" %}
     <h2>Audio</h2>
     <audio controls preload="none" style="width:100%">
-      <source src="{{ page.audio | relative_url }}">
+      <source src="{{ page.audio | relative_url | escape }}">
       Your browser does not support the audio element.
     </audio>
   {% endif %}
 
   {% if page.pdf and page.pdf != "" %}
-    <p><a href="{{ page.pdf | relative_url }}">Download PDF</a></p>
+    <p><a href="{{ page.pdf | relative_url | escape }}">Download PDF</a></p>
   {% endif %}
 
   {% if page.video_url and page.video_url != "" %}
-    <p><a href="{{ page.video_url }}" rel="noopener">Video link</a></p>
+    <p><a href="{{ page.video_url | escape }}" rel="noopener">Video link</a></p>
   {% endif %}
 
   {{ content }}
@@ -61,10 +86,10 @@ layout: default
   {% endif %}
 
   {% if rel_tag %}
-    {% assign related = site.waiata | where: "public", true | where_exp: "w", "w.url != page.url" | where_exp: "w", "w.tags contains rel_tag" | sort: "order" %}
+    {% assign related = site.waiata | where: "public", true | where: "record_type", "waiata" | where_exp: "w", "w.url != page.url" | where_exp: "w", "w.tags contains rel_tag" | sort: "order" %}
     {% if related.size > 0 %}
       <h2>Related waiata</h2>
-      <p class="note">More waiata tagged <span class="badge">{{ rel_tag }}</span></p>
+      <p class="note">More waiata tagged <span class="badge">{{ rel_tag | escape }}</span></p>
       <div class="waiata-list">
         {% for waiata in related limit:6 %}
           {% include waiata-card.html waiata=waiata %}

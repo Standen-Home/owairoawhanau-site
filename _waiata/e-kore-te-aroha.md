@@ -3,10 +3,21 @@ layout: waiata
 title: "E kore te aroha"
 title_en: ""
 slug: "e-kore-te-aroha"
+record_type: "waiata"
+version_label: "Ō Wairoa version"
+version_slug: "o-wairoa"
+version_count: 1
 category: "Waiata"
 tags:
   - "waiata"
-  - "Waiata Wednesday Rōpū"
+groups:
+  - name: "Ō Wairoa Marae Waiata Wednesday"
+    slug: "o-wairoa-waiata-wednesday"
+versions:
+  - label: "Ō Wairoa version"
+    slug: "o-wairoa"
+    url: "/waiata/e-kore-te-aroha/o-wairoa/"
+    default: true
 composer: "Tuini Ngawai"
 source: "PowerPoint import"
 featured: false
@@ -16,7 +27,8 @@ pdf: ""
 video_url: ""
 image: ""
 order: 37
-notion_page_id: "3c6090a1-a19f-81e4-a346-cad783e69923"
+notion_page_id: "421090a1-a19f-81e3-a666-ed107560054c"
+notion_version_page_id: "3c6090a1-a19f-81e4-a346-cad783e69923"
 source_of_truth: notion
 ---
 
@@ -70,6 +82,6 @@ He aroha e
 
 ## Notes
 - Sing through twice, then end on "He aroha e"
-- Written for the opening of the wharekai ō Takipu mara - located just south of Te Karaka. 
-- It belongs to the hapū Te Whānau a Taupara of Te Aitanga ā Māhaki and Mangatū marae located in Whatatutu.  
+- Written for the opening of the wharekai ō Takipu mara - located just south of Te Karaka.
+- It belongs to the hapū Te Whānau a Taupara of Te Aitanga ā Māhaki and Mangatū marae located in Whatatutu.
 - It connects to iwi Te Aitanga ā Māhaki and Ngā Ariki Kaiputahi.

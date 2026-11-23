@@ -227,6 +227,23 @@ input[type="search"], select{
 .waiata-meta .badge{font-size:.82rem}
 @media (max-width:760px){.waiata-card{grid-column: span 12}}
 
+.waiata-current-version{margin:.8rem 0 .35rem}
+.waiata-version-nav{
+  margin:1rem 0;
+  padding:.85rem;
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  background:#fff;
+}
+.waiata-version-nav-label{display:block;font-weight:800;margin-bottom:.55rem}
+.waiata-version-links{display:flex;gap:.5rem;flex-wrap:wrap}
+.waiata-version-links .btn{min-height:44px}
+.waiata-groups{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+.group-waiata-list{display:grid;gap:.8rem;margin:1rem 0}
+.group-waiata-card{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:1rem}
+.group-waiata-card h2{margin:0 0 .25rem;font-size:1.1rem}
+.group-waiata-card p{margin:.2rem 0;color:var(--muted)}
+
 .protect-note{margin:1rem 0;padding:.8rem 1rem;border-radius:12px;border:1px solid color-mix(in srgb, var(--gold), var(--khaki) 30%);background:color-mix(in srgb, var(--gold), #ffffff 84%)}
 
 /* Important callout (uses Brandy sparingly) */

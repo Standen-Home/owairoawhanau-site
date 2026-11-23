@@ -3,10 +3,21 @@ layout: waiata
 title: "Hei konei rā"
 title_en: ""
 slug: "hei-konei-ra"
+record_type: "waiata"
+version_label: "Ō Wairoa version"
+version_slug: "o-wairoa"
+version_count: 1
 category: "poroporoaki"
 tags:
   - "waiata poroporoaki"
-  - "Waiata Wednesday Rōpū"
+groups:
+  - name: "Ō Wairoa Marae Waiata Wednesday"
+    slug: "o-wairoa-waiata-wednesday"
+versions:
+  - label: "Ō Wairoa version"
+    slug: "o-wairoa"
+    url: "/waiata/hei-konei-ra/o-wairoa/"
+    default: true
 composer: ""
 source: "PowerPoint import"
 featured: false
@@ -16,16 +27,17 @@ pdf: ""
 video_url: ""
 image: ""
 order: 36
-notion_page_id: "3c6090a1-a19f-81af-b9a1-dfe1e6feec15"
+notion_page_id: "421090a1-a19f-8176-9df5-d0b0ee548378"
+notion_version_page_id: "3c6090a1-a19f-81af-b9a1-dfe1e6feec15"
 source_of_truth: notion
 ---
 
 ## Kupu
 <pre class="lyrics">
 <strong>Ki ngā tini aituā e
-Kua haere ki te kainga e    
-Mahi i o tupuna rā                 
-Haere rā haere rā     </strong>             
+Kua haere ki te kainga e
+Mahi i o tupuna rā
+Haere rā haere rā     </strong>
 
 Hei hei hei konei rā        x3 Katoa
 
@@ -36,20 +48,20 @@ Kia u kia mau kia kaha rā
 Ki ngā wāhi whakangahau
 Kia whakakotahi tatou katoa
 
-TANE: Hei hei hei konei rā   
+TANE: Hei hei hei konei rā
 
 WAHINE: Hei e kui e koro mā
-Homai to aroha 
+Homai to aroha
 Nō reira whakanuia
 
 <strong>E noho mai rā</strong>
 
-Tenei matou ko te rōpū o 
+Tenei matou ko te rōpū o
 O Wairoa e
 Kei te waiata
 Me haka pūkana
 Kei te mihi atu hei konei rā
-                  
+
 TANE/WAHINE - Hei hei hei konei rā x3
 
 <strong>E nōho mai rā
@@ -68,5 +80,5 @@ A HI!!!!!!
 
 ## Notes
 - The PowerPoint has extra performance notes (tāne/wāhine splits, kapa haka references).
-- Henare Mahanga; Ngā Puhi. 
+- Henare Mahanga; Ngā Puhi.
 - Te Kupenga Kapa Haka Seniors.

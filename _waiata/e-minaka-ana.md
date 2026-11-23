@@ -3,12 +3,22 @@ layout: waiata
 title: "E minaka ana"
 title_en: ""
 slug: "e-minaka-ana"
+record_type: "waiata"
+version_label: "Ō Wairoa version"
+version_slug: "o-wairoa"
+version_count: 1
 category: "Waiata"
 tags:
   - "waiata"
   - "waiata a ringa"
-  - "Waiata Wednesday Rōpū"
-  - "cockle bay school kapa haka rōpū"
+groups:
+  - name: "Ō Wairoa Marae Waiata Wednesday"
+    slug: "o-wairoa-waiata-wednesday"
+versions:
+  - label: "Ō Wairoa version"
+    slug: "o-wairoa"
+    url: "/waiata/e-minaka-ana/o-wairoa/"
+    default: true
 composer: ""
 source: "PowerPoint import"
 featured: false
@@ -18,7 +28,8 @@ pdf: ""
 video_url: "https://www.youtube.com/watch?v=IBsU1l3y0DM"
 image: ""
 order: 17
-notion_page_id: "298090a1-a19f-80cb-95bd-ec59eaedec11"
+notion_page_id: "421090a1-a19f-8192-846c-c45a164a65da"
+notion_version_page_id: "298090a1-a19f-80cb-95bd-ec59eaedec11"
 source_of_truth: notion
 ---
 
@@ -46,7 +57,7 @@ Ki te </strong>(Hī!) <strong>kōrero Māori</strong>
 <strong>Kia kaha tātou
 </strong>  Kia kaha tātou
   Ki te kōrero Māori!
-  
+
 <strong>E minaka ana
 </strong>  E minaka ana taku waha
   Ki te kai a te rangatira,
