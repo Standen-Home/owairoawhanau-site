@@ -1,6 +1,9 @@
 ---
-layout: home
+layout: redirect
 title: "Kāinga"
-title_en: "Home"
 permalink: /home/
+redirect_to: /
+canonical_url: /
+noindex: true
+sitemap: false
 ---

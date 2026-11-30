@@ -37,10 +37,16 @@ jobs:
           ruby-version: "3.3"
           bundler-cache: true
 
+      - name: Run tests
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
+
       - name: Build site
         env:
           JEKYLL_ENV: production
         run: bundle exec jekyll build --trace
+
+      - name: Audit generated SEO output
+        run: python3 scripts/audit_seo_output.py _site
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

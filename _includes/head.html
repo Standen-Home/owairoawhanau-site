@@ -1,7 +1,54 @@
+{% assign seo_title = page.seo_title | default: page.title | default: site.title %}
+{% if seo_title == site.title %}
+  {% assign full_title = site.title %}
+{% else %}
+  {% capture full_title %}{{ seo_title }} · {{ site.title }}{% endcapture %}
+{% endif %}
+
+{% assign seo_description = page.description | default: page.excerpt %}
+{% if seo_description == nil or seo_description == empty %}
+  {% if seo_title == site.title %}
+    {% assign seo_description = site.description %}
+  {% else %}
+    {% capture seo_description %}{{ seo_title }} — {{ site.description }}{% endcapture %}
+  {% endif %}
+{% endif %}
+{% assign seo_description = seo_description | strip_html | strip_newlines | normalize_whitespace | truncate: 160 %}
+
+{% assign canonical_path = page.canonical_url | default: page.redirect_to | default: page.url %}
+{% assign canonical_url = canonical_path | absolute_url %}
+
+{% assign robots_noindex = false %}
+{% if page.noindex == true or page.public == false or page.layout == 'post' or page.layout == 'redirect' or page.layout == 'coming-soon' or page.collection == 'waiata' or page.url == '/404.html' %}
+  {% assign robots_noindex = true %}
+{% endif %}
+{% if page.collection == 'featured_events' %}
+  {% assign today = site.time | date: "%Y-%m-%d" %}
+  {% assign event_visible_until = page.event_end_date | default: page.event_date | default: page.date | date: "%Y-%m-%d" %}
+  {% if event_visible_until < today %}
+    {% assign robots_noindex = true %}
+  {% endif %}
+{% endif %}
+
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% if page.title %}{{ page.title }} · {% endif %}{{ site.title }}</title>
-<meta name="description" content="{% if page.excerpt %}{{ page.excerpt | strip_html | strip_newlines | truncate: 160 }}{% else %}{{ site.description }}{% endif %}">
+<title>{{ full_title | strip | escape }}</title>
+<meta name="description" content="{{ seo_description | escape }}">
+<link rel="canonical" href="{{ canonical_url }}">
+{% if robots_noindex %}<meta name="robots" content="noindex, follow">{% endif %}
+
+<meta property="og:title" content="{{ full_title | strip | escape }}">
+<meta property="og:description" content="{{ seo_description | escape }}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{{ canonical_url }}">
+<meta property="og:site_name" content="{{ site.title | escape }}">
+<meta property="og:locale" content="{{ site.locale | default: 'en_NZ' }}">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="{{ full_title | strip | escape }}">
+<meta name="twitter:description" content="{{ seo_description | escape }}">
+
+{% include structured-data.html seo_title=seo_title seo_description=seo_description canonical_url=canonical_url %}
+
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-RMGS3L8MR5"></script>
 <script>
@@ -11,10 +58,8 @@
 
   gtag('config', 'G-RMGS3L8MR5');
 </script>
-<script async src="https://static.klaviyo.com/onsite/js/S4tXRU/klaviyo.js?company_id=S4tXRU"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- Fonts chosen to fully support te reo Māori macrons and improve waiata readability -->
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Noto+Sans:wght@400;500;700;800&family=Noto+Serif:wght@600;700;800&family=Inter:wght@400;500;650;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ '/assets/css/style.css' | relative_url }}">
-<link rel="canonical" href="{{ page.url | absolute_url }}">

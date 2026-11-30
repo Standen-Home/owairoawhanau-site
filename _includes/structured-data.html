@@ -1,0 +1,55 @@
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": {{ site.url | append: '/#website' | jsonify }},
+      "url": {{ site.url | append: '/' | jsonify }},
+      "name": {{ site.title | jsonify }},
+      "description": {{ site.description | jsonify }},
+      "inLanguage": {{ site.lang | default: 'en-NZ' | jsonify }},
+      "publisher": { "@id": {{ site.url | append: '/#organization' | jsonify }} }
+    },
+    {
+      "@type": "Organization",
+      "@id": {{ site.url | append: '/#organization' | jsonify }},
+      "name": {{ site.organization.name | default: site.title | jsonify }},
+      "url": {{ site.url | append: '/' | jsonify }},
+      "description": {{ site.organization.description | jsonify }},
+      "email": {{ site.organization.email | jsonify }}
+    },
+    {
+      "@type": "WebPage",
+      "@id": {{ include.canonical_url | append: '#webpage' | jsonify }},
+      "url": {{ include.canonical_url | jsonify }},
+      "name": {{ include.seo_title | jsonify }},
+      "description": {{ include.seo_description | jsonify }},
+      "isPartOf": { "@id": {{ site.url | append: '/#website' | jsonify }} },
+      "inLanguage": {{ page.lang | default: site.lang | default: 'en-NZ' | jsonify }}
+    }
+  ]
+}
+</script>
+{% unless page.url == '/' or page.layout == 'redirect' %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Kāinga",
+      "item": {{ site.url | append: '/' | jsonify }}
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": {{ include.seo_title | jsonify }},
+      "item": {{ include.canonical_url | jsonify }}
+    }
+  ]
+}
+</script>
+{% endunless %}

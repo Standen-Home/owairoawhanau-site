@@ -3,6 +3,8 @@ layout: page
 title: "Uenuku Rainbow Wānanga Registration"
 title_en: "Register interest"
 permalink: /uenuku-rainbow-wananga/register/
+noindex: true
+sitemap: false
 ---
 
 <p class="lede">Register your interest for the Uenuku Rainbow Wānanga with Taini Drummond.</p>

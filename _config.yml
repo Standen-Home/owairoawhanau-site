@@ -2,6 +2,14 @@ title: "Ō Wairoa Whānau"
 description: "He pae tukutuku mō te rōpū waiata o Ō Wairoa Marae"
 url: "https://owairoawhanau.co.nz"
 baseurl: ""
+lang: "en-NZ"
+locale: "en_NZ"
+timezone: "Pacific/Auckland"
+
+organization:
+  name: "Ō Wairoa Whānau"
+  description: "An unofficial whānau community learning website supporting Waiata Wednesday and connection around Ō Wairoa Marae. It does not represent Ō Wairoa Marae Trust."
+  email: "info@owairoawhanau.co.nz"
 
 markdown: kramdown
 kramdown:
@@ -33,11 +41,15 @@ defaults:
       type: "posts"
     values:
       layout: post
+      noindex: true
+      sitemap: false
   - scope:
       path: ""
       type: "waiata"
     values:
       layout: waiata
+      noindex: true
+      sitemap: false
   - scope:
       path: ""
       type: "groups"

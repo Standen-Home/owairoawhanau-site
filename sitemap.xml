@@ -1,0 +1,45 @@
+---
+layout: null
+permalink: /sitemap.xml
+---
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  {% assign sorted_pages = site.pages | sort: "url" %}
+  {% for item in sorted_pages %}
+    {% unless item.sitemap == false or item.noindex == true or item.public == false or item.layout == 'redirect' or item.layout == 'post' or item.layout == 'coming-soon' or item.url == '/404.html' or item.url == '/robots.txt' or item.url == '/sitemap.xml' %}
+  <url>
+    <loc>{{ item.url | absolute_url }}</loc>
+    {% if item.last_modified_at %}<lastmod>{{ item.last_modified_at | date_to_xmlschema }}</lastmod>{% endif %}
+  </url>
+    {% endunless %}
+  {% endfor %}
+
+  {% assign public_groups = site.groups | where: "public", true | sort: "url" %}
+  {% for item in public_groups %}
+    {% if item.layout != 'coming-soon' and item.sitemap != false and item.noindex != true %}
+  <url>
+    <loc>{{ item.url | absolute_url }}</loc>
+  </url>
+    {% endif %}
+  {% endfor %}
+
+  {% assign sorted_resources = site.resources | sort: "url" %}
+  {% for item in sorted_resources %}
+    {% if item.public != false and item.layout != 'coming-soon' and item.sitemap != false and item.noindex != true %}
+  <url>
+    <loc>{{ item.url | absolute_url }}</loc>
+  </url>
+    {% endif %}
+  {% endfor %}
+
+  {% assign today = site.time | date: "%Y-%m-%d" %}
+  {% assign sorted_events = site.featured_events | sort: "url" %}
+  {% for item in sorted_events %}
+    {% assign event_visible_until = item.event_end_date | default: item.event_date | default: item.date | date: "%Y-%m-%d" %}
+    {% if event_visible_until >= today and item.public != false and item.layout != 'coming-soon' and item.sitemap != false and item.noindex != true %}
+  <url>
+    <loc>{{ item.url | absolute_url }}</loc>
+  </url>
+    {% endif %}
+  {% endfor %}
+</urlset>

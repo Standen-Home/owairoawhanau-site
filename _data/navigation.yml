@@ -1,6 +1,6 @@
 - title: "Kāinga"
   title_en: "Home"
-  url: "/home/"
+  url: "/"
 - title: "Mō Mātou"
   title_en: "About"
   url: "/about/"

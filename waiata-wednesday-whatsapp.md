@@ -2,6 +2,8 @@
 title: "Join the Waiata Wednesday WhatsApp Group"
 permalink: /waiata-wednesday-whatsapp/
 description: "Share your phone number to join the Ō Wairoa Waiata Wednesday WhatsApp group."
+noindex: true
+sitemap: false
 ---
 
 # Join the Waiata Wednesday WhatsApp Group
