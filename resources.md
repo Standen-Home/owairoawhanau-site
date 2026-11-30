@@ -3,9 +3,12 @@ layout: resources-index
 title: "Rauemi"
 title_en: "Resources"
 permalink: /resources/
+description: "Respectful learning resources, joining information and practical guides for the whānau of Ō Wairoa Marae."
 ---
 
-Quick guides to help you during Waiata Wednesday.
+These practical guides support whānau joining and learning through Waiata Wednesday. They include session guidance, pronunciation, pepeha, practice ideas and reminders for using shared resources respectfully.
+
+Looking for songs to practise? Browse the [waiata library](/waiata/). For upcoming sessions, see the [calendar](/calendar/).
 
 ## Arriving
 Come early if you can to settle into the wharenui. 

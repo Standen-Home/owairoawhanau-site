@@ -3,7 +3,12 @@ layout: page
 title: "Waiata"
 title_en: "Songs"
 permalink: /waiata/
+description: "Browse waiata shared for learning and practice by the Ō Wairoa Marae Waiata Wednesday rōpū and local whānau in Tāmaki Makaurau."
 ---
+
+Browse the waiata currently shared for learning and practice by our rōpū. Individual pages may include the version, kupu, source notes and learning media available to whānau.
+
+New to the rōpū? Read the [joining information](/resources/joining/) or check the [calendar](/calendar/) for the next practice.
 
 ## Featured
 <div class="waiata-list">

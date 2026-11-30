@@ -3,7 +3,10 @@ layout: page
 title: "Featured Events"
 title_en: "Upcoming Events"
 permalink: /calendar/featured-events/
+description: "Current featured events, wānanga and performances shared with the Ō Wairoa Whānau community in East Auckland / Tāmaki Makaurau."
 ---
+
+These are current events and opportunities being highlighted for our whānau. Open an event page for the latest details, dates and registration information.
 
 {% assign now_ts = site.time | date: "%s" | plus: 0 %}
 {% assign events = site.featured_events | sort: "event_date" %}

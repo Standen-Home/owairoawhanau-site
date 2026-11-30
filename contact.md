@@ -3,10 +3,11 @@ layout: page
 title: "Whakapā"
 title_en: "Contact"
 permalink: /contact/
+description: "Contact Ō Wairoa Whānau about Waiata Wednesday, learning resources, corrections or community connection for the whānau of Ō Wairoa Marae."
 ---
 
 ## Contact
-If you need to get in touch, you can email us or use the form below.
+Get in touch with Ō Wairoa Whānau about Waiata Wednesday, learning resources, corrections or community connection. This unofficial whānau website is separate from Ō Wairoa Marae Trust.
 
 - Email: <a href="mailto:info@owairoawhanau.co.nz">info@owairoawhanau.co.nz</a>
 

@@ -214,6 +214,45 @@ class SeoOutputTests(unittest.TestCase):
             head,
         )
 
+    def test_approved_landing_page_copy_and_descriptions_are_published(self):
+        expectations = {
+            "index.html": (
+                "Waiata Wednesday, upcoming events and respectful learning resources for the whānau of Ō Wairoa Marae in Howick, East Auckland / Tāmaki Makaurau.",
+                "Ō Wairoa Whānau is an unofficial community learning website supporting the Waiata Wednesday rōpū and local whānau of Ō Wairoa Marae in Howick, East Auckland / Tāmaki Makaurau. Explore waiata, upcoming events and respectful learning resources.",
+            ),
+            "waiata/index.html": (
+                "Browse waiata shared for learning and practice by the Ō Wairoa Marae Waiata Wednesday rōpū and local whānau in Tāmaki Makaurau.",
+                "Browse the waiata currently shared for learning and practice by our rōpū. Individual pages may include the version, kupu, source notes and learning media available to whānau.",
+            ),
+            "calendar/index.html": (
+                "Upcoming Waiata Wednesday practices, hui, performances and events for the whānau of Ō Wairoa Marae in Howick, East Auckland / Tāmaki Makaurau.",
+                "Find upcoming Waiata Wednesday practices, hui, performances and other events for the whānau of Ō Wairoa Marae in Howick, East Auckland / Tāmaki Makaurau.",
+            ),
+            "calendar/featured-events/index.html": (
+                "Current featured events, wānanga and performances shared with the Ō Wairoa Whānau community in East Auckland / Tāmaki Makaurau.",
+                "These are current events and opportunities being highlighted for our whānau. Open an event page for the latest details, dates and registration information.",
+            ),
+            "resources/index.html": (
+                "Respectful learning resources, joining information and practical guides for the whānau of Ō Wairoa Marae.",
+                "These practical guides support whānau joining and learning through Waiata Wednesday. They include session guidance, pronunciation, pepeha, practice ideas and reminders for using shared resources respectfully.",
+            ),
+            "about/index.html": (
+                "Learn about Ō Wairoa Whānau, an unofficial community learning website supporting Waiata Wednesday and the whānau of Ō Wairoa Marae in Howick, East Auckland /...",
+                "This site was started to support the Waiata Wednesday Rōpū and whānau of Ō Wairoa Marae in Howick, East Auckland / Tāmaki Makaurau.",
+            ),
+            "contact/index.html": (
+                "Contact Ō Wairoa Whānau about Waiata Wednesday, learning resources, corrections or community connection for the whānau of Ō Wairoa Marae.",
+                "Get in touch with Ō Wairoa Whānau about Waiata Wednesday, learning resources, corrections or community connection. This unofficial whānau website is separate from Ō Wairoa Marae Trust.",
+            ),
+        }
+        for relative_path, (description, visible_copy) in expectations.items():
+            html = self.read_output(relative_path)
+            match = re.search(r'<meta name="description" content="([^"]+)">', html)
+            if match is None:
+                self.fail(f"missing description: {relative_path}")
+            self.assertEqual(match.group(1), description, relative_path)
+            self.assertIn(visible_copy, html, relative_path)
+
     def test_structured_data_describes_unofficial_community_website(self):
         head = self.head("about/index.html")
         scripts = re.findall(

@@ -3,11 +3,12 @@ layout: page
 title: "Maramataka"
 title_en: "Calendar"
 permalink: /calendar/
+description: "Upcoming Waiata Wednesday practices, hui, performances and events for the whānau of Ō Wairoa Marae in Howick, East Auckland / Tāmaki Makaurau."
 ---
 
 {% assign events = site.data.calendar_events | sort: "start" %}
 
-<p class="lede">Upcoming practices, hui, and performances.</p>
+<p class="lede">Find upcoming Waiata Wednesday practices, hui, performances and other events for the whānau of Ō Wairoa Marae in Howick, East Auckland / Tāmaki Makaurau.</p>
 
 {% if events and events.size > 0 %}
   <div class="calendar-shell" aria-label="Calendar" data-calendar-tabs>
