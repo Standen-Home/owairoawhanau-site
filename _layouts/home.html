@@ -68,7 +68,7 @@ layout: default
 
       <div class="card">
         <h2>Featured Waiata</h2>
-        {% assign featured = site.waiata | where: "featured", true | where: "public", true | sort: "order" %}
+        {% assign featured = site.waiata | where: "featured", true | where: "public", true | where: "record_type", "waiata" | sort: "order" %}
         {% if featured.size > 0 %}
           <ul>
             {% for w in featured limit:6 %}

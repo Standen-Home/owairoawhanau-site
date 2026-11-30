@@ -21,6 +21,10 @@ class WaiataTemplateTests(unittest.TestCase):
         self.assertIn("waiata-group", script)
         self.assertIn("data-groups", script)
 
+    def test_home_featured_waiata_lists_only_parent_waiata(self):
+        layout = (ROOT / "_layouts" / "home.html").read_text(encoding="utf-8")
+        self.assertIn('where: "record_type", "waiata"', layout)
+
     def test_waiata_layout_has_accessible_version_navigation(self):
         layout = (ROOT / "_layouts" / "waiata.html").read_text(encoding="utf-8")
         self.assertIn('aria-label="Waiata versions"', layout)
