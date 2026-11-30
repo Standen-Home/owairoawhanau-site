@@ -8,6 +8,7 @@ tags:
   - "template"
   - "introduction"
 summary: "Side-by-side pepeha templates (general + non-Māori options) with gentle tikanga guidance."
+seo_description: "Side-by-side pepeha templates (general + non-Māori options) with gentle tikanga guidance."
 keywords: "pepeha template tena koutou ko te maunga awa roto waka whenua tupu kainga marae tikanga"
 featured: false
 public: true

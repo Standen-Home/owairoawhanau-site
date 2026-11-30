@@ -6,6 +6,7 @@ slug: "waiata-puawai-flow"
 tags:
   - "programme"
 summary: "Outline of how our hui/practice time often runs."
+seo_description: "Outline of how our hui/practice time often runs."
 keywords: "programme flow karakia himene whaikorero waiata tautoko pepeha panui poroporoaki"
 featured: false
 public: true

@@ -4,7 +4,10 @@ title: "Ō Wairoa Marae Waiata Wednesday"
 slug: "o-wairoa-waiata-wednesday"
 permalink: "/groups/o-wairoa-waiata-wednesday/"
 description: "The Waiata Wednesday rōpū connected with Ō Wairoa Marae."
+seo_description: "The Waiata Wednesday rōpū connected with Ō Wairoa Marae."
 public: true
+noindex: true
+sitemap: false
 waiata:
   - title: "E minaka ana"
     category: "Waiata"

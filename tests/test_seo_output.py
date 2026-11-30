@@ -103,6 +103,7 @@ class SeoOutputTests(unittest.TestCase):
                 "_groups/coming-soon-group.md": """---\nlayout: coming-soon\ntitle: Coming Soon Group\nslug: coming-soon-group\npermalink: /groups/coming-soon-group/\npublic: true\n---\n""",
                 "_resources/coming-soon-resource.md": """---\nlayout: coming-soon\ntitle: Coming Soon Resource\nslug: coming-soon-resource\npermalink: /resources/coming-soon-resource/\npublic: true\n---\n""",
                 "_featured_events/coming-soon-event.md": """---\nlayout: coming-soon\ntitle: Coming Soon Event\nslug: coming-soon-event\npermalink: /calendar/featured-events/coming-soon-event/\nevent_date: 2099-12-31\npublic: true\n---\n""",
+                "seo-description-page.md": """---\nlayout: page\ntitle: SEO Description Page\npermalink: /seo-description-page/\ndescription: Visible page introduction.\nseo_description: Search-specific description from the CMS.\n---\n""",
             }
             for relative_path, content in fixtures.items():
                 fixture_path = source_dir / relative_path
@@ -145,6 +146,12 @@ class SeoOutputTests(unittest.TestCase):
             ]:
                 self.assertNotIn(disallowed_url, urls)
 
+            seo_page = (output_dir / "seo-description-page" / "index.html").read_text(encoding="utf-8")
+            self.assertIn(
+                '<meta name="description" content="Search-specific description from the CMS.">',
+                seo_page,
+            )
+
     def test_sitemap_does_not_use_event_end_dates_as_last_modified_dates(self):
         sitemap = self.read_output("sitemap.xml")
         self.assertNotIn("<lastmod>2099", sitemap)
@@ -157,6 +164,11 @@ class SeoOutputTests(unittest.TestCase):
         self.assertTrue(post_paths, "expected at least one generated pānui post")
         post_head = self.head(post_paths[0].relative_to(self.site_dir))
         self.assertRegex(post_head, r'<meta name="robots" content="noindex, follow">')
+
+    def test_group_pages_are_noindex_and_absent_from_the_sitemap(self):
+        group_head = self.head("groups/o-wairoa-waiata-wednesday/index.html")
+        self.assertRegex(group_head, r'<meta name="robots" content="noindex, follow">')
+        self.assertFalse(any("/groups/" in url for url in self.sitemap_urls()))
 
     def test_past_featured_events_and_registration_pages_are_noindex(self):
         for relative_path in [
@@ -187,6 +199,13 @@ class SeoOutputTests(unittest.TestCase):
     def test_klaviyo_is_not_loaded_globally_in_the_head(self):
         head = self.head("about/index.html")
         self.assertNotIn("static.klaviyo.com/onsite/js", head)
+
+    def test_homepage_facebook_embed_is_lazy_loaded(self):
+        homepage = self.read_output("index.html")
+        self.assertRegex(
+            homepage,
+            r'<iframe[^>]+title="O Wairoa Marae Facebook feed"[^>]+loading="lazy"',
+        )
 
     def test_description_front_matter_is_used_before_generic_fallback(self):
         head = self.head("waiata-wednesday-whatsapp/index.html")

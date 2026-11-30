@@ -7,6 +7,7 @@ tags:
   - "reo"
   - "pronunciation"
 summary: "Quick reminders for vowels, macrons, and pacing when learning kupu."
+seo_description: "Quick reminders for vowels, macrons, and pacing when learning kupu."
 keywords: "pronunciation whakahuatanga vowels macrons tohutō reo"
 featured: true
 public: true

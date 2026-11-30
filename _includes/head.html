@@ -5,7 +5,7 @@
   {% capture full_title %}{{ seo_title }} · {{ site.title }}{% endcapture %}
 {% endif %}
 
-{% assign seo_description = page.description | default: page.excerpt %}
+{% assign seo_description = page.seo_description | default: page.description | default: page.excerpt %}
 {% if seo_description == nil or seo_description == empty %}
   {% if seo_title == site.title %}
     {% assign seo_description = site.description %}

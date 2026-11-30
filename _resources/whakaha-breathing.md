@@ -7,6 +7,7 @@ tags:
   - "warmup"
   - "breathing"
 summary: "A short breathing moment to settle and warm up before waiata."
+seo_description: "A short breathing moment to settle and warm up before waiata."
 keywords: "whakaha breathing warm up voice"
 featured: false
 public: true

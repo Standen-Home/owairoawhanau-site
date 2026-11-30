@@ -7,6 +7,7 @@ tags:
   - "practice"
   - "warmup"
 summary: "Simple ways to practise waiata between hui."
+seo_description: "Simple ways to practise waiata between hui."
 keywords: "practice tips warmup breathing repetition"
 featured: true
 public: true

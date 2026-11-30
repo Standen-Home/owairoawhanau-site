@@ -121,6 +121,7 @@ def page_properties(record: dict[str, Any]) -> dict[str, Any]:
         "Website Slug": text_property(str(record.get("slug") or "")),
         "Website Path": text_property(str(Path(record["_path"]).name)),
         "Summary": text_property(str(record.get("summary") or "")),
+        "Website Description": text_property(str(record.get("seo_description") or "")),
         "Keywords": text_property(str(record.get("keywords") or "")),
         "Tags": multi_select_property([str(tag) for tag in tags]),
         "Featured": {"checkbox": bool(record.get("featured", False))},
@@ -168,6 +169,8 @@ def build_markdown(row: dict[str, Any]) -> tuple[Path, str]:
     if isinstance(tags, str):
         tags = [tags]
     order = property_value(props, "Display Order")
+    summary = str(property_value(props, "Summary") or "")
+    seo_description = str(property_value(props, "Website Description") or summary)
     front_matter = [
         "---",
         "layout: resource",
@@ -176,7 +179,8 @@ def build_markdown(row: dict[str, Any]) -> tuple[Path, str]:
         f"slug: {scalar(slug)}",
         "tags:",
         *[f"  - {scalar(tag)}" for tag in tags],
-        f"summary: {scalar(property_value(props, 'Summary'))}",
+        f"summary: {scalar(summary)}",
+        f"seo_description: {scalar(seo_description)}",
         f"keywords: {scalar(property_value(props, 'Keywords'))}",
         f"featured: {'true' if property_value(props, 'Featured') else 'false'}",
         f"public: {'true' if property_value(props, 'Public') else 'false'}",

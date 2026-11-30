@@ -11,6 +11,34 @@ spec.loader.exec_module(notion_waiata)
 
 
 class NotionWaiataTests(unittest.TestCase):
+    def test_build_group_index_uses_optional_website_description_with_fallback(self):
+        def group_row(row_id, name, slug, description, website_description=""):
+            return {
+                "id": row_id,
+                "properties": {
+                    "Name": {"type": "title", "title": [{"plain_text": name}]},
+                    "Website Slug": {"type": "rich_text", "rich_text": [{"plain_text": slug}]},
+                    "Description": {"type": "rich_text", "rich_text": [{"plain_text": description}]},
+                    "Website Description": {
+                        "type": "rich_text",
+                        "rich_text": [{"plain_text": website_description}] if website_description else [],
+                    },
+                    "Public": {"type": "checkbox", "checkbox": True},
+                    "Display Order": {"type": "number", "number": 10},
+                },
+            }
+
+        groups = notion_waiata.build_group_index(
+            [
+                group_row("group-1", "Primary", "primary", "Visible description.", "Search description."),
+                group_row("group-2", "Fallback", "fallback", "Fallback description."),
+            ]
+        )
+
+        self.assertEqual(groups["group-1"]["description"], "Visible description.")
+        self.assertEqual(groups["group-1"]["seo_description"], "Search description.")
+        self.assertEqual(groups["group-2"]["seo_description"], "Fallback description.")
+
     def test_split_front_matter_preserves_markdown_body(self):
         metadata, body = notion_waiata.split_front_matter(
             "---\ntitle: He hōnore\npublic: true\n---\n\n## Kupu\nKia ora\n"
@@ -239,6 +267,7 @@ class NotionWaiataTests(unittest.TestCase):
                     "name": "Ō Wairoa Marae Waiata Wednesday",
                     "slug": "o-wairoa-waiata-wednesday",
                     "description": "Wednesday evening waiata practice.",
+                    "seo_description": "Search copy for the Wednesday rōpū.",
                     "order": 10,
                 },
                 "group-2": {
@@ -273,6 +302,9 @@ class NotionWaiataTests(unittest.TestCase):
         self.assertIn('layout: group', group_page)
         self.assertIn('title: "Ō Wairoa Marae Waiata Wednesday"', group_page)
         self.assertIn('description: "Wednesday evening waiata practice."', group_page)
+        self.assertIn('seo_description: "Search copy for the Wednesday rōpū."', group_page)
+        self.assertIn('noindex: true', group_page)
+        self.assertIn('sitemap: false', group_page)
         self.assertIn('version_url: "/waiata/toia-mai/o-wairoa/"', group_page)
         self.assertIn(
             'title: "Group without public waiata"',
@@ -510,6 +542,7 @@ class NotionWaiataTests(unittest.TestCase):
                     "name": "Ō Wairoa",
                     "slug": "o-wairoa",
                     "description": "",
+                    "seo_description": "",
                     "order": 999,
                 }
             },

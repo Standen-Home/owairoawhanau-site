@@ -104,10 +104,12 @@ def build_group_index(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             raise ValueError(f"duplicate public group slug: {slug}")
         seen_slugs.add(slug)
         order = property_value(props, "Display Order")
+        description = str(property_value(props, "Description") or "")
         groups[row["id"]] = {
             "name": name,
             "slug": slug,
-            "description": str(property_value(props, "Description") or ""),
+            "description": description,
+            "seo_description": str(property_value(props, "Website Description") or description),
             "order": order if order not in (None, "") else 999,
         }
     return groups
@@ -587,7 +589,10 @@ def build_structured_outputs(
             f"slug: {yaml_scalar(group_slug)}",
             f"permalink: {yaml_scalar(f'/groups/{group_slug}/')}",
             f"description: {yaml_scalar(group.get('description', ''))}",
+            f"seo_description: {yaml_scalar(group.get('seo_description') or group.get('description', ''))}",
             "public: true",
+            "noindex: true",
+            "sitemap: false",
             "waiata:",
             *[
                 line

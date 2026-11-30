@@ -7,6 +7,7 @@ tags:
   - "joining"
   - "info"
 summary: "What to expect and how to get involved."
+seo_description: "What to expect and how to get involved."
 keywords: "joining how to join practice times contact"
 featured: true
 public: true

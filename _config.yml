@@ -55,6 +55,8 @@ defaults:
       type: "groups"
     values:
       layout: group
+      noindex: true
+      sitemap: false
   - scope:
       path: ""
       type: "featured_events"

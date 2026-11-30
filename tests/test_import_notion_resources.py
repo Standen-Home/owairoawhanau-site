@@ -31,6 +31,7 @@ class NotionResourceTests(unittest.TestCase):
             "slug": "guide",
             "tags": ["info"],
             "summary": "A guide",
+            "seo_description": "A search description for the guide.",
             "keywords": "guide help",
             "featured": True,
             "public": True,
@@ -41,6 +42,10 @@ class NotionResourceTests(unittest.TestCase):
         self.assertEqual(properties["English Title"]["rich_text"][0]["text"]["content"], "Help")
         self.assertTrue(properties["Featured"]["checkbox"])
         self.assertEqual(properties["Website Path"]["rich_text"][0]["text"]["content"], "guide.md")
+        self.assertEqual(
+            properties["Website Description"]["rich_text"][0]["text"]["content"],
+            "A search description for the guide.",
+        )
         self.assertGreater(len(properties["Website Body Markdown"]["rich_text"]), 1)
 
     def test_build_markdown_uses_stable_path_and_source_id(self):
@@ -52,6 +57,7 @@ class NotionResourceTests(unittest.TestCase):
                 "Website Slug": {"type": "rich_text", "rich_text": [{"plain_text": "guide"}]},
                 "Website Path": {"type": "rich_text", "rich_text": [{"plain_text": "guide.md"}]},
                 "Summary": {"type": "rich_text", "rich_text": [{"plain_text": "A guide"}]},
+                "Website Description": {"type": "rich_text", "rich_text": [{"plain_text": "A focused search description."}]},
                 "Keywords": {"type": "rich_text", "rich_text": []},
                 "Tags": {"type": "multi_select", "multi_select": [{"name": "info"}]},
                 "Featured": {"type": "checkbox", "checkbox": True},
@@ -63,8 +69,26 @@ class NotionResourceTests(unittest.TestCase):
         path, content = resources.build_markdown(row)
         self.assertEqual(path, Path("_resources/guide.md"))
         self.assertIn('title_en: "Help"', content)
+        self.assertIn('seo_description: "A focused search description."', content)
         self.assertIn('notion_page_id: "resource-page-123"', content)
         self.assertIn("## Start\nKia ora", content)
+
+    def test_build_markdown_falls_back_to_summary_for_search_description(self):
+        row = {
+            "id": "resource-page-456",
+            "properties": {
+                "Name": {"type": "title", "title": [{"plain_text": "Fallback guide"}]},
+                "Website Slug": {"type": "rich_text", "rich_text": [{"plain_text": "fallback-guide"}]},
+                "Website Path": {"type": "rich_text", "rich_text": [{"plain_text": "fallback-guide.md"}]},
+                "Summary": {"type": "rich_text", "rich_text": [{"plain_text": "The existing resource summary."}]},
+                "Website Description": {"type": "rich_text", "rich_text": []},
+                "Public": {"type": "checkbox", "checkbox": True},
+            },
+        }
+
+        _, content = resources.build_markdown(row)
+
+        self.assertIn('seo_description: "The existing resource summary."', content)
 
 
 if __name__ == "__main__":

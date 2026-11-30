@@ -7,6 +7,7 @@ tags:
   - "tikanga"
   - "copyright"
 summary: "Guidance for using and sharing waiata/resources respectfully."
+seo_description: "Guidance for using and sharing waiata/resources respectfully."
 keywords: "tikanga respectful use sharing copyright"
 featured: true
 public: true
