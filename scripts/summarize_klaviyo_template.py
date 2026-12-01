@@ -25,7 +25,7 @@ def walk(x: Any, path=''):
     elif isinstance(x, str):
         s=' '.join(x.split())
         if len(s) >= 15 and any(c.isalpha() for c in s):
-            yield path, s[:260]
+            yield path, s[:1000]
 
 def main():
     key=(os.environ.get('KLAVIYO_API_CREATE_KEY') or os.environ.get('KLAVIYO_API_KEY') or '').strip()
