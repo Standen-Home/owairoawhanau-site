@@ -236,39 +236,46 @@ def write_outputs(summary: dict[str, Any]) -> None:
 
 
 def main() -> int:
-    if not key_candidates():
+    candidates = key_candidates()
+    if not candidates:
         print("ERROR: KLAVIYO_API_CREATE_KEY/KLAVIYO_API_KEY is required", file=sys.stderr)
         return 2
 
-    failures: list[str] = []
-    for key_name, api_key in key_candidates():
+    read_key = os.environ.get("KLAVIYO_API_KEY", "").strip()
+    if read_key:
         try:
-            existing = existing_flow(api_key)
-            if existing:
-                flow_id = existing.get("id")
-                attrs = existing.get("attributes") or {}
-                summary = {
-                    "flow_id": flow_id,
-                    "flow_name": attrs.get("name"),
-                    "status": attrs.get("status"),
-                    "template_id": "existing",
-                    "bcc_email": BCC_EMAIL,
-                    "api_key_used": key_name,
-                }
-                print(json.dumps(summary, ensure_ascii=False, indent=2))
-                write_outputs(summary)
-                return 0
+            existing = existing_flow(read_key)
+        except RuntimeError:
+            existing = None
+        if existing:
+            flow_id = existing.get("id")
+            attrs = existing.get("attributes") or {}
+            summary = {
+                "flow_id": flow_id,
+                "flow_name": attrs.get("name"),
+                "status": attrs.get("status"),
+                "template_id": "existing",
+                "bcc_email": BCC_EMAIL,
+                "api_key_used": "KLAVIYO_API_KEY",
+            }
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
+            write_outputs(summary)
+            return 0
 
+    failures: list[str] = []
+    for key_name, api_key in candidates:
+        try:
             template_id = create_template(api_key)
             flow = create_flow(api_key, template_id).get("data", {})
             flow_id = flow.get("id")
             if not flow_id:
                 raise RuntimeError(f"Flow creation returned no id: {flow}")
 
+            verification_key = read_key or api_key
             verified = api_request(
                 "GET",
                 f"/api/flows/{urllib.parse.quote(flow_id)}",
-                api_key,
+                verification_key,
                 query={"additional-fields[flow]": "definition"},
             ).get("data", {})
             attrs = verified.get("attributes") or {}
