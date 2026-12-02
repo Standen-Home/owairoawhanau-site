@@ -66,22 +66,13 @@ def main() -> int:
                 attrs = item.get("attributes") or {}
                 name = str(attrs.get("name") or "")
                 if "form" in name.lower():
-                    metric_id = item.get("id")
-                    metric_detail = api_get(
-                        f"/api/metrics/{urllib.parse.quote(metric_id)}",
-                        api_key,
-                        {"include": "integration", "fields[integration]": "name,category"},
-                    )
-                    integrations = [
+                    form_metrics.append(
                         {
-                            "id": included.get("id"),
-                            "name": (included.get("attributes") or {}).get("name"),
-                            "category": (included.get("attributes") or {}).get("category"),
+                            "id": item.get("id"),
+                            "name": name,
+                            "integration": attrs.get("integration"),
                         }
-                        for included in metric_detail.get("included", [])
-                        if included.get("type") == "integration"
-                    ]
-                    form_metrics.append({"id": metric_id, "name": name, "integrations": integrations})
+                    )
 
             messages = api_get(
                 f"/api/campaigns/{urllib.parse.quote(CAMPAIGN_ID)}/campaign-messages",
