@@ -12,7 +12,7 @@ from typing import Any
 
 API_BASE = "https://a.klaviyo.com"
 REVISION = os.environ.get("KLAVIYO_REVISION", "2026-10-15")
-CAMPAIGN_ID = os.environ.get("KLAVIYO_CAMPAIGN_ID", "01M8WBDXNQT0P2GW5ASC0ZK2CC")
+CAMPAIGN_ID = os.environ.get("KLAVIYO_CAMPAIGN_ID", "01M8NRSDDACG2EQJ2449NHRESD")
 
 
 def api_get(path: str, api_key: str, query: dict[str, str] | None = None) -> dict[str, Any]:
@@ -66,7 +66,22 @@ def main() -> int:
                 attrs = item.get("attributes") or {}
                 name = str(attrs.get("name") or "")
                 if "form" in name.lower():
-                    form_metrics.append({"id": item.get("id"), "name": name})
+                    metric_id = item.get("id")
+                    metric_detail = api_get(
+                        f"/api/metrics/{urllib.parse.quote(metric_id)}",
+                        api_key,
+                        {"include": "integration", "fields[integration]": "name,category"},
+                    )
+                    integrations = [
+                        {
+                            "id": included.get("id"),
+                            "name": (included.get("attributes") or {}).get("name"),
+                            "category": (included.get("attributes") or {}).get("category"),
+                        }
+                        for included in metric_detail.get("included", [])
+                        if included.get("type") == "integration"
+                    ]
+                    form_metrics.append({"id": metric_id, "name": name, "integrations": integrations})
 
             messages = api_get(
                 f"/api/campaigns/{urllib.parse.quote(CAMPAIGN_ID)}/campaign-messages",
@@ -89,6 +104,14 @@ def main() -> int:
                 }
                 for item in flows_payload.get("data", [])
             ]
+            flow_definitions = {}
+            for flow_id in ("WDYNJb", "XbqR3b"):
+                detail = api_get(
+                    f"/api/flows/{flow_id}",
+                    api_key,
+                    {"additional-fields[flow]": "definition"},
+                ).get("data", {})
+                flow_definitions[flow_id] = detail.get("attributes") or {}
 
             print(
                 json.dumps(
@@ -101,6 +124,7 @@ def main() -> int:
                         },
                         "form_metrics": form_metrics,
                         "recent_flows": flows,
+                        "flow_definitions": flow_definitions,
                     },
                     ensure_ascii=False,
                     indent=2,
