@@ -1,0 +1,19 @@
+name: Inspect Klaviyo Flow Prerequisites
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    env:
+      KLAVIYO_API_CREATE_KEY: ${{ secrets.KLAVIYO_API_CREATE_KEY }}
+      KLAVIYO_API_KEY: ${{ secrets.KLAVIYO_API_KEY }}
+      KLAVIYO_REVISION: "2026-10-15"
+      KLAVIYO_CAMPAIGN_ID: "01M8WBDXNQT0P2GW5ASC0ZK2CC"
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/inspect_klaviyo_flow_prereqs.py
