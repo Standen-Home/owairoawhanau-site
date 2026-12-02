@@ -104,34 +104,6 @@ def main() -> int:
                 ).get("data", {})
                 flow_definitions[flow_id] = detail.get("attributes") or {}
 
-            form_event_samples = {}
-            for metric_id in ("VGTYZt", "V5SWnQ", "Tht4Sm"):
-                events = api_get(
-                    "/api/events",
-                    api_key,
-                    {
-                        "filter": f'equals(metric_id,"{metric_id}")',
-                        "sort": "-datetime",
-                        "fields[event]": "datetime,event_properties",
-                    },
-                ).get("data", [])
-                samples = []
-                for event in events[:3]:
-                    attrs = event.get("attributes") or {}
-                    properties = attrs.get("event_properties") or {}
-                    samples.append(
-                        {
-                            "datetime": attrs.get("datetime"),
-                            "form_properties": {
-                                key: value
-                                for key, value in properties.items()
-                                if "form" in str(key).lower() or str(key).lower() in {"id", "name"}
-                            },
-                            "property_keys": sorted(str(key) for key in properties.keys()),
-                        }
-                    )
-                form_event_samples[metric_id] = samples
-
             print(
                 json.dumps(
                     {
@@ -144,7 +116,6 @@ def main() -> int:
                         "form_metrics": form_metrics,
                         "recent_flows": flows,
                         "flow_definitions": flow_definitions,
-                        "form_event_samples": form_event_samples,
                     },
                     ensure_ascii=False,
                     indent=2,

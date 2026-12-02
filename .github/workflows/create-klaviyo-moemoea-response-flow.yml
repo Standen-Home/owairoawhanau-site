@@ -1,0 +1,34 @@
+name: Create Moemoeā Response Klaviyo Flow Draft
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  create-flow:
+    runs-on: ubuntu-latest
+    env:
+      KLAVIYO_API_CREATE_KEY: ${{ secrets.KLAVIYO_API_CREATE_KEY }}
+      KLAVIYO_API_KEY: ${{ secrets.KLAVIYO_API_KEY }}
+      KLAVIYO_REVISION: "2026-10-15"
+      KLAVIYO_FORM_LIST_ID: "RPbsS6"
+      KLAVIYO_FLOW_FROM_EMAIL: "info@owairoawhanau.co.nz"
+      KLAVIYO_FLOW_FROM_LABEL: "Ō Wairoa Whanau"
+      KLAVIYO_FLOW_BCC_EMAIL: "info@owairoawhanau.co.nz"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create draft response flow
+        id: create_flow
+        run: python3 scripts/create_klaviyo_moemoea_response_flow.py
+      - name: Summary
+        run: |
+          {
+            echo "Created/found the moemoeā response flow as a draft."
+            echo "Flow ID: ${{ steps.create_flow.outputs.flow_id }}"
+            echo "Flow name: ${{ steps.create_flow.outputs.flow_name }}"
+            echo "Status: ${{ steps.create_flow.outputs.status }}"
+            echo "Template ID: ${{ steps.create_flow.outputs.template_id }}"
+            echo "BCC inbox: ${{ steps.create_flow.outputs.bcc_email }}"
+          } >> "$GITHUB_STEP_SUMMARY"
