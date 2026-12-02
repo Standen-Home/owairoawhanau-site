@@ -59,7 +59,7 @@ def main() -> int:
             metrics_payload = api_get(
                 "/api/metrics",
                 api_key,
-                {"fields[metric]": "name,created,updated,integration", "page[size]": "100"},
+                {"fields[metric]": "name,created,updated,integration"},
             )
             form_metrics = []
             for item in metrics_payload.get("data", []):
