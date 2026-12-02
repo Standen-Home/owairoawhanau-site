@@ -1,0 +1,43 @@
+name: Create and Publish Moemoeā Klaviyo Form
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  create-form:
+    runs-on: ubuntu-latest
+    env:
+      KLAVIYO_API_CREATE_KEY: ${{ secrets.KLAVIYO_API_CREATE_KEY }}
+      KLAVIYO_API_KEY: ${{ secrets.KLAVIYO_API_KEY }}
+      KLAVIYO_REVISION: "2026-07-15"
+      KLAVIYO_PUBLISH_REVISION: "2026-10-15"
+      KLAVIYO_FORM_LIST_ID: "RPbsS6"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Stop if Klaviyo API secret is not configured
+        if: env.KLAVIYO_API_CREATE_KEY == '' && env.KLAVIYO_API_KEY == ''
+        run: |
+          echo "Klaviyo API secret is not configured."
+          exit 1
+
+      - name: Create and publish moemoeā form
+        id: create_form
+        run: python3 scripts/create_klaviyo_moemoea_form.py
+
+      - name: Summary
+        run: |
+          {
+            echo "Created/found and published the moemoeā kōrero form."
+            echo "Form ID: ${{ steps.create_form.outputs.form_id }}"
+            echo "Form name: ${{ steps.create_form.outputs.form_name }}"
+            echo "Status: ${{ steps.create_form.outputs.status }}"
+          } >> "$GITHUB_STEP_SUMMARY"
