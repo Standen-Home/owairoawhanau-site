@@ -1,0 +1,52 @@
+name: Create Moemoeā Follow-up Klaviyo Pānui Draft
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  create-draft:
+    runs-on: ubuntu-latest
+    env:
+      KLAVIYO_API_CREATE_KEY: ${{ secrets.KLAVIYO_API_CREATE_KEY }}
+      KLAVIYO_API_KEY: ${{ secrets.KLAVIYO_API_KEY }}
+      KLAVIYO_REVISION: "2026-07-15"
+      KLAVIYO_SOURCE_CAMPAIGN_ID: "01M8DQHR3T52JAAZ6MS5SVSEBG"
+      KLAVIYO_DRAFT_CAMPAIGN_NAME: "DRAFT ONLY - Ō Wairoa Whānau Pānui - Moemoeā discussion and Christmas date change - 3 Dec 2026"
+      KLAVIYO_DRAFT_SUBJECT: "Ō Wairoa Whānau | Tomorrow’s moemoeā kōrero and Christmas Party update"
+      KLAVIYO_DRAFT_PREVIEW: "Tomorrow at 4pm, a form for whānau whakaaro, and the Christmas Party’s new date."
+      KLAVIYO_TEMPLATE_EDITOR_TYPE: "SYSTEM_DRAGGABLE"
+      SITE_URL: "https://owairoawhanau.co.nz"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Stop if Klaviyo API secret is not configured
+        if: env.KLAVIYO_API_CREATE_KEY == '' && env.KLAVIYO_API_KEY == ''
+        run: |
+          echo "Klaviyo API secret is not configured."
+          exit 1
+
+      - name: Create unscheduled draft campaign
+        id: create_campaign
+        run: python3 scripts/create_klaviyo_moemoea_followup_panui_campaign.py
+
+      - name: Summary
+        run: |
+          {
+            echo "Created the moemoeā follow-up pānui as an unscheduled Klaviyo draft."
+            echo "Campaign ID: ${{ steps.create_campaign.outputs.campaign_id }}"
+            echo "Campaign name: ${{ steps.create_campaign.outputs.campaign_name }}"
+            echo "Message ID: ${{ steps.create_campaign.outputs.message_id }}"
+            echo "Template ID: ${{ steps.create_campaign.outputs.template_id }}"
+            echo "Template editor type: ${{ steps.create_campaign.outputs.template_editor_type }}"
+            echo "Status: ${{ steps.create_campaign.outputs.status }}"
+            echo "Scheduled at: ${{ steps.create_campaign.outputs.scheduled_at }}"
+            echo "Send time: ${{ steps.create_campaign.outputs.send_time }}"
+          } >> "$GITHUB_STEP_SUMMARY"
