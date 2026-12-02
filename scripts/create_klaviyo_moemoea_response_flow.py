@@ -183,6 +183,20 @@ def create_template(api_key: str) -> str:
     return template_id
 
 
+def find_flow_templates(api_key: str) -> list[str]:
+    payload = api_request(
+        "GET",
+        "/api/templates",
+        api_key,
+        query={"filter": f'equals(name,"{FLOW_NAME} email")', "fields[template]": "name,editor_type"},
+    )
+    return [item.get("id") for item in payload.get("data", []) if item.get("id")]
+
+
+def delete_template(api_key: str, template_id: str) -> None:
+    api_request("DELETE", f"/api/templates/{urllib.parse.quote(template_id)}", api_key)
+
+
 def create_flow(api_key: str, template_id: str) -> dict[str, Any]:
     action_id = "moemoea_response_email"
     payload = {
@@ -262,8 +276,15 @@ def main() -> int:
             write_outputs(summary)
             return 0
 
+    create_key = os.environ.get("KLAVIYO_API_CREATE_KEY", "").strip()
+    if read_key and create_key:
+        for orphan_template_id in find_flow_templates(read_key):
+            delete_template(create_key, orphan_template_id)
+            print(f"Removed unused draft template: {orphan_template_id}")
+
     failures: list[str] = []
     for key_name, api_key in candidates:
+        template_id = ""
         try:
             template_id = create_template(api_key)
             flow = create_flow(api_key, template_id).get("data", {})
@@ -298,6 +319,12 @@ def main() -> int:
             write_outputs(summary)
             return 0
         except RuntimeError as exc:
+            if template_id:
+                try:
+                    delete_template(api_key, template_id)
+                    print(f"Removed unused draft template after flow creation failed: {template_id}")
+                except RuntimeError as cleanup_exc:
+                    failures.append(f"{key_name} cleanup: {cleanup_exc}")
             failures.append(f"{key_name}: {exc}")
 
     raise RuntimeError("Could not create the Klaviyo flow. " + " | ".join(failures))
