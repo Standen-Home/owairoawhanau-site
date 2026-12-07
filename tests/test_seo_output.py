@@ -166,16 +166,16 @@ class SeoOutputTests(unittest.TestCase):
         self.assertRegex(post_head, r'<meta name="robots" content="noindex, follow">')
 
     def test_cockle_bay_waiata_is_unlisted_noindex_and_has_no_video_yet(self):
-        relative = "waiata/hei-konei-ra/cockle-bay-school-5a6c59c2d2/index.html"
+        relative = "waiata/hei-konei-ra/cockle-bay-school/index.html"
         html = self.read_output(relative)
         head = self.head(relative)
-        url = f"{SITE_URL}/waiata/hei-konei-ra/cockle-bay-school-5a6c59c2d2/"
+        url = f"{SITE_URL}/waiata/hei-konei-ra/cockle-bay-school/"
         self.assertRegex(head, r'<meta name="robots" content="noindex, follow">')
         self.assertNotIn(url, self.sitemap_urls())
         self.assertIn("For Cockle Bay School use only.", html)
         self.assertIn("Kate’s singing video will be added here", html)
         self.assertNotIn("<video", html)
-        self.assertNotIn("cockle-bay-school-5a6c59c2d2", self.read_output("waiata/index.html"))
+        self.assertNotIn("cockle-bay-school", self.read_output("waiata/index.html"))
 
     def test_group_pages_are_noindex_and_absent_from_the_sitemap(self):
         group_head = self.head("groups/o-wairoa-waiata-wednesday/index.html")

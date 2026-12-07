@@ -3,10 +3,10 @@ layout: waiata
 title: "Hei Konei Rā"
 title_en: "Cockle Bay School practice version"
 description: "Unlisted Hei Konei Rā practice page for Cockle Bay School."
-slug: "hei-konei-ra-cockle-bay-school-5a6c59c2d2"
+slug: "hei-konei-ra-cockle-bay-school"
 record_type: "version"
 version_label: "Cockle Bay School private version"
-version_slug: "cockle-bay-school-5a6c59c2d2"
+version_slug: "cockle-bay-school"
 category: "poroporoaki"
 tags:
   - "Cockle Bay School"
@@ -25,7 +25,7 @@ image: ""
 notion_page_id: "421090a1-a19f-8176-9df5-d0b0ee548378"
 notion_version_page_id: "42f090a1-a19f-8184-b3c6-dc1251b0f612"
 source_of_truth: "manual-private"
-permalink: "/waiata/hei-konei-ra/cockle-bay-school-5a6c59c2d2/"
+permalink: "/waiata/hei-konei-ra/cockle-bay-school/"
 ---
 
 ## Video
