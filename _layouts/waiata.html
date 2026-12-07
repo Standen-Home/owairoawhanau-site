@@ -12,8 +12,12 @@ layout: default
 
   {% if page.public == false %}
     <div class="protect-note" role="note">
-      <strong>For whānau use only.</strong>
-      <div>Please don’t share this waiata publicly.</div>
+      {% if page.private_audience %}
+        <strong>For {{ page.private_audience | escape }} use only.</strong>
+      {% else %}
+        <strong>For whānau use only.</strong>
+      {% endif %}
+      <div>{% if page.private_message %}{{ page.private_message | escape }}{% else %}Please don’t share this waiata publicly.{% endif %}</div>
     </div>
   {% endif %}
 

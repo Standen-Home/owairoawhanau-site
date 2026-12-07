@@ -34,6 +34,16 @@ class WaiataTemplateTests(unittest.TestCase):
         self.assertIn("page.record_type == 'version'", layout)
         self.assertIn("version.label | escape", layout)
 
+    def test_private_waiata_can_name_its_intended_audience(self):
+        layout = (ROOT / "_layouts" / "waiata.html").read_text(encoding="utf-8")
+        page = (ROOT / "_waiata" / "versions" / "hei-konei-ra--cockle-bay-school-5a6c59c2d2.md").read_text(encoding="utf-8")
+        self.assertIn("page.private_audience", layout)
+        self.assertIn('private_audience: "Cockle Bay School"', page)
+        self.assertIn("public: false", page)
+        self.assertIn("noindex: true", page)
+        self.assertIn('video_url: ""', page)
+        self.assertIn("The video is intentionally not uploaded yet.", page)
+
     def test_group_layout_lists_the_groups_version_links(self):
         layout = (ROOT / "_layouts" / "group.html").read_text(encoding="utf-8")
         self.assertIn("page.waiata", layout)
