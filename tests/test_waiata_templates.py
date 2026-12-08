@@ -41,8 +41,10 @@ class WaiataTemplateTests(unittest.TestCase):
         self.assertIn('private_audience: "Cockle Bay School"', page)
         self.assertIn("public: false", page)
         self.assertIn("noindex: true", page)
-        self.assertIn('video_url: ""', page)
-        self.assertIn("The video is intentionally not uploaded yet.", page)
+        self.assertIn('video_file: "/assets/video/hei-konei-ra-cockle-bay-school.mp4"', page)
+        self.assertIn("The singing video is available in the player above.", page)
+        self.assertIn("page.video_file", layout)
+        self.assertIn("<video controls playsinline", layout)
 
     def test_group_layout_lists_the_groups_version_links(self):
         layout = (ROOT / "_layouts" / "group.html").read_text(encoding="utf-8")

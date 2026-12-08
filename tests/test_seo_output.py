@@ -173,8 +173,13 @@ class SeoOutputTests(unittest.TestCase):
         self.assertRegex(head, r'<meta name="robots" content="noindex, follow">')
         self.assertNotIn(url, self.sitemap_urls())
         self.assertIn("For Cockle Bay School use only.", html)
-        self.assertIn("Kate’s singing video will be added here", html)
-        self.assertNotIn("<video", html)
+        self.assertIn('<video controls playsinline preload="metadata"', html)
+        self.assertIn('/assets/video/hei-konei-ra-cockle-bay-school.mp4', html)
+        self.assertNotIn("Kate’s singing video will be added here", html)
+        self.assertNotIn("<iframe", html)
+        video_path = self.site_dir / "assets" / "video" / "hei-konei-ra-cockle-bay-school.mp4"
+        self.assertTrue(video_path.is_file())
+        self.assertGreater(video_path.stat().st_size, 1_000_000)
         self.assertNotIn("cockle-bay-school", self.read_output("waiata/index.html"))
 
     def test_group_pages_are_noindex_and_absent_from_the_sitemap(self):

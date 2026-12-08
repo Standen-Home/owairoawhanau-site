@@ -21,18 +21,13 @@ private_message: "This is an unlisted practice page. Please do not post or share
 audio: ""
 pdf: ""
 video_url: ""
+video_file: "/assets/video/hei-konei-ra-cockle-bay-school.mp4"
 image: ""
 notion_page_id: "421090a1-a19f-8176-9df5-d0b0ee548378"
 notion_version_page_id: "42f090a1-a19f-8184-b3c6-dc1251b0f612"
 source_of_truth: "manual-private"
 permalink: "/waiata/hei-konei-ra/cockle-bay-school/"
 ---
-
-## Video
-
-<div class="note" role="status">
-  Kate’s singing video will be added here after it is recorded.
-</div>
 
 ## Kupu
 
@@ -68,5 +63,5 @@ A HI!!!!!!</pre>
 ## Notes
 
 - Prepared as an unlisted practice page for Cockle Bay School.
-- The video is intentionally not uploaded yet.
+- The singing video is available in the player above.
 - This page is excluded from search indexing and the site’s waiata listings, but it is not password-protected.

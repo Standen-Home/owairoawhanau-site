@@ -70,6 +70,14 @@ layout: default
     <p><a href="{{ page.pdf | relative_url | escape }}">Download PDF</a></p>
   {% endif %}
 
+  {% if page.video_file and page.video_file != "" %}
+    <h2>Video</h2>
+    <video controls playsinline preload="metadata" style="width:100%;max-height:75vh;background:#000;border-radius:12px">
+      <source src="{{ page.video_file | relative_url | escape }}" type="video/mp4">
+      Your browser does not support the video element. <a href="{{ page.video_file | relative_url | escape }}">Download the video</a>.
+    </video>
+  {% endif %}
+
   {% if page.video_url and page.video_url != "" %}
     <p><a href="{{ page.video_url | escape }}" rel="noopener">Video link</a></p>
   {% endif %}
