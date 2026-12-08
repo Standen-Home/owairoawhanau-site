@@ -348,6 +348,149 @@ class NotionWaiataTests(unittest.TestCase):
         self.assertIn('name: "Second group"', second)
         self.assertNotIn('name: "First group"', second)
 
+    def test_build_structured_outputs_separates_public_unlisted_and_draft_versions(self):
+        def prop(kind, value):
+            if kind == "title":
+                return {"type": kind, kind: [{"plain_text": value}]}
+            if kind == "rich_text":
+                return {"type": kind, kind: [{"plain_text": value}] if value else []}
+            if kind == "select":
+                return {"type": kind, kind: {"name": value} if value else None}
+            return {"type": kind, kind: value}
+
+        parent = {
+            "id": "parent",
+            "properties": {
+                "Name": prop("title", "Hei Konei Rā"),
+                "Record Type": prop("select", "Waiata"),
+                "Website Visibility": prop("select", "Public"),
+                "Public": prop("checkbox", True),
+                "Website Slug": prop("rich_text", "hei-konei-ra"),
+                "Category": prop("select", "poroporoaki"),
+            },
+        }
+
+        def version(row_id, label, slug, visibility, default=False):
+            return {
+                "id": row_id,
+                "properties": {
+                    "Name": prop("title", label),
+                    "Record Type": prop("select", "Version"),
+                    "Parent Waiata": prop("relation", [{"id": "parent"}]),
+                    "Version Name": prop("rich_text", label),
+                    "Version Slug": prop("rich_text", slug),
+                    "Website Visibility": prop("select", visibility),
+                    "Public": prop("checkbox", visibility == "Public"),
+                    "Default Version": prop("checkbox", default),
+                    "Groups": prop(
+                        "relation",
+                        (
+                            [{"id": "group-public"}, {"id": "group-private"}]
+                            if visibility == "Public"
+                            else [{"id": "group-private"}]
+                        ),
+                    ),
+                    "Kupu": prop("rich_text", f"Kupu for {label}"),
+                    "Private Message": prop("rich_text", "Please keep this within the group."),
+                    "Website Description": prop("rich_text", f"Description for {label}"),
+                    "Video File": prop("rich_text", "/assets/video/hei-konei-ra.mp4"),
+                },
+            }
+
+        outputs = notion_waiata.build_structured_outputs(
+            [
+                parent,
+                version("public", "Ō Wairoa", "o-wairoa", "Public", default=True),
+                version("unlisted", "Cockle Bay Senior", "cockle-bay", "Unlisted"),
+                version("draft", "Working copy", "working-copy", "Draft"),
+            ],
+            {
+                "group-public": {
+                    "name": "Cockle Bay Senior Kapa Haka",
+                    "slug": "cockle-bay-senior-kapa-haka",
+                    "description": "Senior kapa haka group.",
+                    "seo_description": "Senior kapa haka group.",
+                    "order": 10,
+                    "public": True,
+                },
+                "group-private": {
+                    "name": "Private Practice Group",
+                    "slug": "private-practice-group",
+                    "description": "Private group.",
+                    "seo_description": "Private group.",
+                    "order": 20,
+                    "public": False,
+                },
+            },
+        )
+
+        self.assertIn(Path("_waiata/hei-konei-ra.md"), outputs)
+        self.assertIn(Path("_waiata/versions/hei-konei-ra--o-wairoa.md"), outputs)
+        self.assertIn(Path("_waiata/versions/hei-konei-ra--cockle-bay.md"), outputs)
+        self.assertNotIn(Path("_waiata/versions/hei-konei-ra--working-copy.md"), outputs)
+
+        canonical = outputs[Path("_waiata/hei-konei-ra.md")]
+        public_version = outputs[Path("_waiata/versions/hei-konei-ra--o-wairoa.md")]
+        self.assertIn("version_count: 1", canonical)
+        self.assertIn('label: "Ō Wairoa"', canonical)
+        self.assertNotIn('label: "Cockle Bay Senior"', canonical)
+        self.assertNotIn("Private Practice Group", public_version)
+        self.assertNotIn("private-practice-group", public_version)
+
+        unlisted = outputs[Path("_waiata/versions/hei-konei-ra--cockle-bay.md")]
+        self.assertIn('website_visibility: "Unlisted"', unlisted)
+        self.assertIn("public: false", unlisted)
+        self.assertIn("noindex: true", unlisted)
+        self.assertIn("sitemap: false", unlisted)
+        self.assertIn('private_audience: "Private Practice Group"', unlisted)
+        self.assertIn('private_message: "Please keep this within the group."', unlisted)
+        self.assertIn('seo_description: "Description for Cockle Bay Senior"', unlisted)
+        self.assertIn('video_file: "/assets/video/hei-konei-ra.mp4"', unlisted)
+        self.assertNotIn('label: "Ō Wairoa"', unlisted)
+
+        group_page = outputs[Path("_groups/cockle-bay-senior-kapa-haka.md")]
+        self.assertIn('version_label: "Ō Wairoa"', group_page)
+        self.assertNotIn('version_label: "Cockle Bay Senior"', group_page)
+        self.assertNotIn(Path("_groups/private-practice-group.md"), outputs)
+
+    def test_website_visibility_rejects_unknown_value_even_when_public_checked(self):
+        props = {
+            "Website Visibility": {
+                "type": "select",
+                "select": {"name": "Members only"},
+            },
+            "Public": {"type": "checkbox", "checkbox": True},
+        }
+
+        with self.assertRaisesRegex(ValueError, "unknown Website Visibility"):
+            notion_waiata.website_visibility(props)
+
+    def test_build_structured_outputs_rejects_unlisted_parent_with_public_version(self):
+        parent = {
+            "id": "parent",
+            "properties": {
+                "Name": {"type": "title", "title": [{"plain_text": "Mixed visibility"}]},
+                "Record Type": {"type": "select", "select": {"name": "Waiata"}},
+                "Website Visibility": {"type": "select", "select": {"name": "Unlisted"}},
+                "Website Slug": {"type": "rich_text", "rich_text": [{"plain_text": "mixed-visibility"}]},
+            },
+        }
+        version = {
+            "id": "version",
+            "properties": {
+                "Name": {"type": "title", "title": [{"plain_text": "Public child"}]},
+                "Record Type": {"type": "select", "select": {"name": "Version"}},
+                "Parent Waiata": {"type": "relation", "relation": [{"id": "parent"}]},
+                "Version Name": {"type": "rich_text", "rich_text": [{"plain_text": "Public child"}]},
+                "Version Slug": {"type": "rich_text", "rich_text": [{"plain_text": "public-child"}]},
+                "Website Visibility": {"type": "select", "select": {"name": "Public"}},
+                "Default Version": {"type": "checkbox", "checkbox": True},
+            },
+        }
+
+        with self.assertRaisesRegex(ValueError, "Unlisted parent.*Public version"):
+            notion_waiata.build_structured_outputs([parent, version], {})
+
     def test_build_structured_outputs_rejects_multiple_public_defaults(self):
         parent = {
             "id": "parent-1",
@@ -515,7 +658,7 @@ class NotionWaiataTests(unittest.TestCase):
                 legacy_row("one", "one.md", "same"), legacy_row("two", "two.md", "same")
             ])
 
-    def test_build_group_index_keeps_only_public_groups(self):
+    def test_build_group_index_keeps_private_groups_for_unlisted_audiences(self):
         rows = [
             {
                 "id": "public-group",
@@ -544,7 +687,16 @@ class NotionWaiataTests(unittest.TestCase):
                     "description": "",
                     "seo_description": "",
                     "order": 999,
-                }
+                    "public": True,
+                },
+                "private-group": {
+                    "name": "Private",
+                    "slug": "private",
+                    "description": "",
+                    "seo_description": "",
+                    "order": 999,
+                    "public": False,
+                },
             },
         )
 

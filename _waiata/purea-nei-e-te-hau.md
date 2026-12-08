@@ -7,6 +7,7 @@ record_type: "waiata"
 version_label: "Ō Wairoa version"
 version_slug: "o-wairoa"
 version_count: 1
+website_visibility: "Public"
 category: "Waiata"
 tags:
   - "waiata a ringa"
@@ -22,9 +23,11 @@ composer: ""
 source: "PowerPoint import"
 featured: false
 public: true
+seo_description: ""
 audio: ""
 pdf: ""
 video_url: "https://www.youtube.com/watch?v=PlHxXz4yJvM"
+video_file: ""
 image: ""
 order: 45
 notion_page_id: "421090a1-a19f-8102-971a-ebf76518bdf1"

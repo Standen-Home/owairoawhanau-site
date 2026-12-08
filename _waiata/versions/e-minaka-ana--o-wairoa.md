@@ -7,6 +7,7 @@ record_type: "version"
 version_label: "Ō Wairoa version"
 version_slug: "o-wairoa"
 version_count: 1
+website_visibility: "Public"
 category: "Waiata"
 tags:
   - "waiata"
@@ -23,9 +24,11 @@ composer: ""
 source: "PowerPoint import"
 featured: false
 public: true
+seo_description: ""
 audio: ""
 pdf: ""
 video_url: "https://www.youtube.com/watch?v=IBsU1l3y0DM"
+video_file: ""
 image: ""
 order: 17
 notion_page_id: "421090a1-a19f-8192-846c-c45a164a65da"

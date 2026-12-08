@@ -50,7 +50,7 @@ layout: default
     </nav>
   {% endif %}
 
-  {% if page.groups and page.groups.size > 0 %}
+  {% if page.groups and page.groups.size > 0 and page.website_visibility != 'Unlisted' %}
     <p class="waiata-groups"><strong>Used by:</strong>
       {% for group in page.groups %}
         <a class="badge badge-link" href="{{ '/groups/' | append: group.slug | append: '/' | relative_url | escape }}">{{ group.name | escape }}</a>

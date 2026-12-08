@@ -75,6 +75,19 @@ class SeoAuditTests(unittest.TestCase):
 
         self.assertEqual(seo_audit.audit_site(self.site_dir, "https://example.test"), [])
 
+    def test_valid_site_passes_with_percent_encoded_unicode_urls(self):
+        self.write(
+            "waiata/i-te-tīmatanga/index.html",
+            html_page(
+                "I te tīmatanga",
+                "A waiata page.",
+                "https://example.test/waiata/i-te-t%C4%ABmatanga/",
+            ),
+        )
+        self.write_sitemap(["https://example.test/waiata/i-te-t%C4%ABmatanga/"])
+
+        self.assertEqual(seo_audit.audit_site(self.site_dir, "https://example.test"), [])
+
     def test_reports_missing_metadata_and_sitemap_mismatch(self):
         self.write(
             "index.html",

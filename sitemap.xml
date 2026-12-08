@@ -14,6 +14,15 @@ permalink: /sitemap.xml
     {% endunless %}
   {% endfor %}
 
+  {% assign public_waiata = site.waiata | where: "public", true | where: "record_type", "waiata" | sort: "url" %}
+  {% for item in public_waiata %}
+    {% if item.sitemap != false and item.noindex != true %}
+  <url>
+    <loc>{{ item.url | absolute_url }}</loc>
+  </url>
+    {% endif %}
+  {% endfor %}
+
   {% assign public_groups = site.groups | where: "public", true | sort: "url" %}
   {% for item in public_groups %}
     {% if item.layout != 'coming-soon' and item.sitemap != false and item.noindex != true %}

@@ -7,6 +7,7 @@ record_type: "version"
 version_label: "Ō Wairoa version"
 version_slug: "o-wairoa"
 version_count: 1
+website_visibility: "Public"
 category: "Waiata"
 tags:
   - "waiata"
@@ -22,9 +23,11 @@ composer: "Tuini Ngawai"
 source: "PowerPoint import"
 featured: false
 public: true
+seo_description: ""
 audio: ""
 pdf: ""
 video_url: ""
+video_file: ""
 image: ""
 order: 37
 notion_page_id: "421090a1-a19f-81e3-a666-ed107560054c"

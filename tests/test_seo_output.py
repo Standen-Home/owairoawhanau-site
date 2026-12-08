@@ -78,10 +78,10 @@ class SeoOutputTests(unittest.TestCase):
         self.assertIn(f"{SITE_URL}/about/", urls)
         self.assertIn(f"{SITE_URL}/resources/", urls)
         self.assertIn(f"{SITE_URL}/waiata/", urls)
+        self.assertIn(f"{SITE_URL}/waiata/toia-mai/", urls)
         self.assertIn(f"{SITE_URL}/calendar/featured-events/kaihaka-kapa-haka/", urls)
 
         self.assertNotIn(f"{SITE_URL}/home/", urls)
-        self.assertNotIn(f"{SITE_URL}/waiata/toia-mai/", urls)
         self.assertNotIn(f"{SITE_URL}/calendar/featured-events/matariki-whakanui/", urls)
         self.assertNotIn(f"{SITE_URL}/calendar/featured-events/uenuku-rainbow-wananga/", urls)
         self.assertNotIn(f"{SITE_URL}/uenuku-rainbow-wananga/register/", urls)
@@ -156,23 +156,24 @@ class SeoOutputTests(unittest.TestCase):
         sitemap = self.read_output("sitemap.xml")
         self.assertNotIn("<lastmod>2099", sitemap)
 
-    def test_waiata_and_raw_panui_are_noindex_in_the_head(self):
+    def test_public_waiata_are_indexable_while_raw_panui_are_noindex(self):
         waiata_head = self.head("waiata/toia-mai/index.html")
-        self.assertRegex(waiata_head, r'<meta name="robots" content="noindex, follow">')
+        self.assertNotIn('name="robots" content="noindex', waiata_head)
 
         post_paths = sorted(self.site_dir.glob("2026/*/*/*/index.html"))
         self.assertTrue(post_paths, "expected at least one generated pānui post")
         post_head = self.head(post_paths[0].relative_to(self.site_dir))
         self.assertRegex(post_head, r'<meta name="robots" content="noindex, follow">')
 
-    def test_cockle_bay_waiata_is_unlisted_noindex_and_has_no_video_yet(self):
+    def test_cockle_bay_waiata_is_notion_synced_unlisted_and_noindex(self):
         relative = "waiata/hei-konei-ra/cockle-bay-school/index.html"
         html = self.read_output(relative)
         head = self.head(relative)
         url = f"{SITE_URL}/waiata/hei-konei-ra/cockle-bay-school/"
         self.assertRegex(head, r'<meta name="robots" content="noindex, follow">')
         self.assertNotIn(url, self.sitemap_urls())
-        self.assertIn("For Cockle Bay School use only.", html)
+        self.assertIn("For Cockle Bay Senior Kapa Haka use only.", html)
+        self.assertIn("Translation", html)
         self.assertIn('<video controls playsinline preload="metadata"', html)
         self.assertIn('/assets/video/hei-konei-ra-cockle-bay-school.mp4', html)
         self.assertNotIn("Kate’s singing video will be added here", html)
@@ -181,6 +182,7 @@ class SeoOutputTests(unittest.TestCase):
         self.assertTrue(video_path.is_file())
         self.assertGreater(video_path.stat().st_size, 1_000_000)
         self.assertNotIn("cockle-bay-school", self.read_output("waiata/index.html"))
+        self.assertNotIn("waiata-groups", html)
 
     def test_group_pages_are_noindex_and_absent_from_the_sitemap(self):
         group_head = self.head("groups/o-wairoa-waiata-wednesday/index.html")

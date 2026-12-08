@@ -1,12 +1,13 @@
 ---
 layout: waiata
-title: "Hei konei rā"
+title: "Hei konei Rā"
 title_en: ""
 slug: "hei-konei-ra"
 record_type: "version"
 version_label: "Ō Wairoa version"
 version_slug: "o-wairoa"
 version_count: 1
+website_visibility: "Public"
 category: "poroporoaki"
 tags:
   - "waiata poroporoaki"
@@ -18,13 +19,15 @@ versions:
     slug: "o-wairoa"
     url: "/waiata/hei-konei-ra/o-wairoa/"
     default: true
-composer: ""
+composer: "Henare Mahanga"
 source: "PowerPoint import"
 featured: false
 public: true
+seo_description: ""
 audio: ""
 pdf: ""
 video_url: ""
+video_file: ""
 image: ""
 order: 36
 notion_page_id: "421090a1-a19f-8176-9df5-d0b0ee548378"

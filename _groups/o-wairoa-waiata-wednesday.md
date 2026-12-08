@@ -17,7 +17,7 @@ waiata:
     category: "waiata-tautoko"
     version_label: "Ō Wairoa version"
     version_url: "/waiata/te-tuhi-a-manawatere-20/o-wairoa/"
-  - title: "Hei konei rā"
+  - title: "Hei konei Rā"
     category: "poroporoaki"
     version_label: "Ō Wairoa version"
     version_url: "/waiata/hei-konei-ra/o-wairoa/"

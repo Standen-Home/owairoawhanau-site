@@ -7,6 +7,7 @@ record_type: "version"
 version_label: "Ō Wairoa version"
 version_slug: "o-wairoa"
 version_count: 1
+website_visibility: "Public"
 category: "Waiata"
 tags:
   - "practice-set"
@@ -23,9 +24,11 @@ composer: ""
 source: ""
 featured: true
 public: true
+seo_description: ""
 audio: ""
 pdf: ""
 video_url: "https://youtu.be/2Hcd4zcDiqw?si=16_xKsYNb6iPQHnX"
+video_file: ""
 image: ""
 order: 75
 notion_page_id: "421090a1-a19f-811f-84ef-da46794aebf6"

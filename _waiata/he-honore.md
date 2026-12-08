@@ -7,6 +7,7 @@ record_type: "waiata"
 version_label: "Imported PowerPoint version 25"
 version_slug: "powerpoint-25"
 version_count: 1
+website_visibility: "Public"
 category: "Waiata"
 tags:
 groups:
@@ -19,9 +20,11 @@ composer: ""
 source: "PowerPoint import"
 featured: true
 public: true
+seo_description: ""
 audio: ""
 pdf: ""
 video_url: "https://youtu.be/mAaBu5puEGc?si=5vx2jXRxsu2LTPzs"
+video_file: ""
 image: ""
 order: 25
 notion_page_id: "421090a1-a19f-8151-96ef-f8a62f6b73a2"

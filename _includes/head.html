@@ -19,7 +19,7 @@
 {% assign canonical_url = canonical_path | absolute_url %}
 
 {% assign robots_noindex = false %}
-{% if page.noindex == true or page.public == false or page.layout == 'post' or page.layout == 'redirect' or page.layout == 'coming-soon' or page.collection == 'waiata' or page.url == '/404.html' %}
+{% if page.noindex == true or page.public == false or page.record_type == 'version' or page.layout == 'post' or page.layout == 'redirect' or page.layout == 'coming-soon' or page.url == '/404.html' %}
   {% assign robots_noindex = true %}
 {% endif %}
 {% if page.collection == 'featured_events' %}

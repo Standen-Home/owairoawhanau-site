@@ -48,8 +48,6 @@ defaults:
       type: "waiata"
     values:
       layout: waiata
-      noindex: true
-      sitemap: false
   - scope:
       path: ""
       type: "groups"

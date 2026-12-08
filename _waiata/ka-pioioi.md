@@ -7,6 +7,7 @@ record_type: "waiata"
 version_label: "Cockle Bay School version — group to confirm"
 version_slug: "cockle-bay-school"
 version_count: 1
+website_visibility: "Public"
 category: "Waiata"
 tags:
   - "waiata a ringa"
@@ -20,9 +21,11 @@ composer: ""
 source: "PowerPoint import"
 featured: false
 public: true
+seo_description: ""
 audio: ""
 pdf: ""
 video_url: ""
+video_file: ""
 image: ""
 order: 67
 notion_page_id: "421090a1-a19f-816f-930f-d491b398a50b"

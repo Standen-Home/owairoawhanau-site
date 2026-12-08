@@ -7,6 +7,7 @@ record_type: "waiata"
 version_label: "Imported PowerPoint version 27"
 version_slug: "powerpoint-27"
 version_count: 1
+website_visibility: "Public"
 category: "Waiata"
 tags:
 groups:
@@ -19,9 +20,11 @@ composer: "Pumi Taituha Maniapoto/Waikato"
 source: "PowerPoint import"
 featured: true
 public: true
+seo_description: ""
 audio: ""
 pdf: ""
 video_url: "https://www.youtube.com/watch?v=379QXkjI2EA"
+video_file: ""
 image: ""
 order: 27
 notion_page_id: "421090a1-a19f-81cb-abdd-e5f4c489e238"

@@ -7,6 +7,7 @@ record_type: "version"
 version_label: "Ō Wairoa version"
 version_slug: "o-wairoa"
 version_count: 1
+website_visibility: "Public"
 category: "Waiata"
 tags:
   - "Matariki"
@@ -22,9 +23,11 @@ composer: ""
 source: "PowerPoint import"
 featured: true
 public: true
+seo_description: ""
 audio: ""
 pdf: ""
 video_url: "https://www.youtube.com/watch?v=9323xZswdxc"
+video_file: ""
 image: ""
 order: 47
 notion_page_id: "421090a1-a19f-8171-a689-fd8715086df8"

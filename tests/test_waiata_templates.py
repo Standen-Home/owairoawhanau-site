@@ -34,19 +34,21 @@ class WaiataTemplateTests(unittest.TestCase):
         self.assertIn("page.record_type == 'version'", layout)
         self.assertIn("version.label | escape", layout)
 
-    def test_private_waiata_can_name_its_intended_audience(self):
+    def test_unlisted_waiata_derives_its_audience_from_the_group(self):
         layout = (ROOT / "_layouts" / "waiata.html").read_text(encoding="utf-8")
         page = (ROOT / "_waiata" / "versions" / "hei-konei-ra--cockle-bay-school.md").read_text(encoding="utf-8")
         self.assertIn("page.private_audience", layout)
-        self.assertIn('private_audience: "Cockle Bay School"', page)
+        self.assertIn('private_audience: "Cockle Bay Senior Kapa Haka"', page)
+        self.assertIn('website_visibility: "Unlisted"', page)
+        self.assertIn("source_of_truth: notion", page)
         self.assertIn("public: false", page)
         self.assertIn("noindex: true", page)
         self.assertIn('video_file: "/assets/video/hei-konei-ra-cockle-bay-school.mp4"', page)
-        self.assertIn("The singing video is available in the player above.", page)
+        self.assertIn("## Translation", page)
         self.assertEqual(page.count("Tama: Hei Hei, Hei Konei Rā x3"), 2)
         self.assertEqual(page.count("Kōtiro: Hei e kui e koro mā"), 2)
         self.assertNotIn("WĀHINE:", page)
-        self.assertIn("Hei hei hei konei rā  — Katoa", page)
+        self.assertIn("Hei hei, hei konei rā x3  — Katoa", page)
         self.assertIn("page.video_file", layout)
         self.assertIn("<video controls playsinline", layout)
 

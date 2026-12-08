@@ -89,13 +89,20 @@ def property_value(properties: dict[str, Any], name: str) -> Any:
     return ""
 
 
+def website_visibility(properties: dict[str, Any]) -> str:
+    visibility = str(property_value(properties, "Website Visibility") or "").strip()
+    if not visibility:
+        return "Public" if property_value(properties, "Public") is True else "Draft"
+    if visibility not in {"Public", "Unlisted", "Draft"}:
+        raise ValueError(f"unknown Website Visibility: {visibility!r}")
+    return visibility
+
+
 def build_group_index(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     groups: dict[str, dict[str, Any]] = {}
     seen_slugs: set[str] = set()
     for row in rows:
         props = row.get("properties", {})
-        if property_value(props, "Public") is not True:
-            continue
         name = str(property_value(props, "Name") or "").strip()
         if not name:
             continue
@@ -111,6 +118,7 @@ def build_group_index(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             "description": description,
             "seo_description": str(property_value(props, "Website Description") or description),
             "order": order if order not in (None, "") else 999,
+            "public": property_value(props, "Public") is True,
         }
     return groups
 
@@ -424,6 +432,7 @@ def build_structured_outputs(
         row["id"]: row
         for row in rows
         if property_value(row.get("properties", {}), "Record Type") == "Waiata"
+        and website_visibility(row.get("properties", {})) != "Draft"
     }
     versions_by_parent: dict[str, list[dict[str, Any]]] = {parent_id: [] for parent_id in parents}
     for row in rows:
@@ -445,15 +454,26 @@ def build_structured_outputs(
 
     for parent_id, parent in parents.items():
         parent_props = parent.get("properties", {})
-        if property_value(parent_props, "Public") is not True:
+        parent_visibility = website_visibility(parent_props)
+        published_versions = [
+            version
+            for version in versions_by_parent[parent_id]
+            if website_visibility(version.get("properties", {})) != "Draft"
+        ]
+        if parent_visibility == "Unlisted" and any(
+            website_visibility(version.get("properties", {})) == "Public"
+            for version in published_versions
+        ):
+            raise ValueError(
+                f"Unlisted parent {property_value(parent_props, 'Name')!r} has a Public version"
+            )
+        if not published_versions:
             continue
         public_versions = [
             version
-            for version in versions_by_parent[parent_id]
-            if property_value(version.get("properties", {}), "Public") is True
+            for version in published_versions
+            if website_visibility(version.get("properties", {})) == "Public"
         ]
-        if not public_versions:
-            continue
         defaults = [
             version
             for version in public_versions
@@ -464,7 +484,7 @@ def build_structured_outputs(
             raise ValueError(f"{title} has multiple public default versions")
         if not defaults and len(public_versions) > 1:
             raise ValueError(f"{title} has multiple public versions but no default version")
-        default_version = defaults[0] if defaults else public_versions[0]
+        default_version = defaults[0] if defaults else (public_versions[0] if public_versions else None)
         parent_slug = validate_slug(
             str(property_value(parent_props, "Website Slug") or ""), "public waiata Website Slug"
         )
@@ -477,7 +497,7 @@ def build_structured_outputs(
             tags = [tags]
 
         version_metadata = []
-        for version in public_versions:
+        for version in published_versions:
             version_props = version.get("properties", {})
             label = str(property_value(version_props, "Version Name") or property_value(version_props, "Name") or "Version")
             version_slug = validate_slug(
@@ -490,7 +510,8 @@ def build_structured_outputs(
                     "label": label,
                     "slug": version_slug,
                     "url": f"/waiata/{parent_slug}/{version_slug}/",
-                    "default": version["id"] == default_version["id"],
+                    "default": default_version is not None and version["id"] == default_version["id"],
+                    "visibility": website_visibility(version_props),
                     "groups": group_items,
                 }
             )
@@ -498,14 +519,29 @@ def build_structured_outputs(
         def render(version_item: dict[str, Any], record_type: str, permalink: str | None = None) -> str:
             version = version_item["row"]
             version_props = version.get("properties", {})
+            visibility = version_item["visibility"]
+            visible_versions = (
+                [item for item in version_metadata if item["visibility"] == "Public"]
+                if visibility == "Public"
+                else [version_item]
+            )
             all_groups: list[dict[str, str]] = []
             seen_group_slugs: set[str] = set()
-            for item in version_metadata:
+            for item in visible_versions:
                 for group in item["groups"]:
+                    if visibility == "Public" and group.get("public") is False:
+                        continue
                     if group["slug"] not in seen_group_slugs:
                         all_groups.append(group)
                         seen_group_slugs.add(group["slug"])
-            display_groups = all_groups if record_type == "waiata" else version_item["groups"]
+            if visibility == "Public":
+                display_groups = (
+                    all_groups
+                    if record_type == "waiata"
+                    else [group for group in version_item["groups"] if group.get("public") is not False]
+                )
+            else:
+                display_groups = version_item["groups"]
             front_matter = [
                 "---",
                 "layout: waiata",
@@ -515,7 +551,8 @@ def build_structured_outputs(
                 f"record_type: {yaml_scalar(record_type)}",
                 f"version_label: {yaml_scalar(version_item['label'])}",
                 f"version_slug: {yaml_scalar(version_item['slug'])}",
-                f"version_count: {len(version_metadata)}",
+                f"version_count: {len(visible_versions)}",
+                f"website_visibility: {yaml_scalar(visibility)}",
                 f"category: {yaml_scalar(property_value(parent_props, 'Category'))}",
                 "tags:",
                 *[f"  - {yaml_scalar(tag)}" for tag in tags],
@@ -524,7 +561,7 @@ def build_structured_outputs(
                 "versions:",
                 *[
                     line
-                    for item in version_metadata
+                    for item in visible_versions
                     for line in (
                         f"  - label: {yaml_scalar(item['label'])}",
                         f"    slug: {yaml_scalar(item['slug'])}",
@@ -535,29 +572,46 @@ def build_structured_outputs(
                 f"composer: {yaml_scalar(property_value(parent_props, 'Artist'))}",
                 f"source: {yaml_scalar(property_value(version_props, 'Source'))}",
                 f"featured: {'true' if property_value(parent_props, 'Featured') else 'false'}",
-                "public: true",
+                f"public: {'true' if visibility == 'Public' else 'false'}",
+                f"seo_description: {yaml_scalar(property_value(version_props, 'Website Description') or property_value(parent_props, 'Website Description'))}",
                 f"audio: {yaml_scalar(safe_external_url(property_value(version_props, 'Audio URL'), 'Audio URL'))}",
                 f"pdf: {yaml_scalar(safe_external_url(property_value(version_props, 'PDF URL'), 'PDF URL'))}",
                 f"video_url: {yaml_scalar(safe_external_url(property_value(version_props, 'Video URL'), 'Video URL'))}",
+                f"video_file: {yaml_scalar(safe_external_url(property_value(version_props, 'Video File'), 'Video File'))}",
                 f"image: {yaml_scalar(safe_external_url(property_value(version_props, 'Image URL'), 'Image URL'))}",
                 f"order: {order if order not in (None, '') else 999}",
                 f"notion_page_id: {yaml_scalar(parent_id)}",
                 f"notion_version_page_id: {yaml_scalar(version['id'])}",
                 "source_of_truth: notion",
             ]
+            if visibility == "Unlisted":
+                audience = " and ".join(group["name"] for group in version_item["groups"])
+                front_matter.extend(
+                    [
+                        "noindex: true",
+                        "sitemap: false",
+                        f"private_audience: {yaml_scalar(audience)}",
+                        f"private_message: {yaml_scalar(property_value(version_props, 'Private Message') or 'This is an unlisted practice page. Please do not post or share the link publicly.')}",
+                    ]
+                )
             if permalink:
                 front_matter.append(f"permalink: {yaml_scalar(permalink)}")
             front_matter.append("---")
             return "\n".join(front_matter) + assembled_body(version_props)
 
-        default_item = next(item for item in version_metadata if item["default"])
-        add_output(Path("_waiata") / f"{parent_slug}.md", render(default_item, "waiata"))
+        default_item = next((item for item in version_metadata if item["default"]), None)
+        if default_item is not None:
+            add_output(Path("_waiata") / f"{parent_slug}.md", render(default_item, "waiata"))
         for item in version_metadata:
             add_output(
                 Path("_waiata") / "versions" / f"{parent_slug}--{item['slug']}.md",
                 render(item, "version", item["url"]),
             )
+            if item["visibility"] != "Public":
+                continue
             for group in item["groups"]:
+                if group.get("public") is False:
+                    continue
                 repertoire = group_repertoire.setdefault(
                     group["slug"], {"group": group, "waiata": []}
                 )
@@ -572,6 +626,8 @@ def build_structured_outputs(
                 )
 
     for group in groups_by_id.values():
+        if group.get("public") is False:
+            continue
         group_repertoire.setdefault(group["slug"], {"group": group, "waiata": []})
 
     ordered_repertoire = sorted(

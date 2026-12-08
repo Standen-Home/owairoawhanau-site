@@ -7,6 +7,7 @@ record_type: "waiata"
 version_label: "Cockle Bay School version — group to confirm"
 version_slug: "cockle-bay-school"
 version_count: 1
+website_visibility: "Public"
 category: "Waiata"
 tags:
   - "beginner"
@@ -21,9 +22,11 @@ composer: "Piri Poutapu"
 source: ""
 featured: false
 public: true
+seo_description: ""
 audio: ""
 pdf: ""
 video_url: "https://www.youtube.com/watch?v=1G_hIxdHvJQ&t=2s"
+video_file: ""
 image: ""
 order: 10
 notion_page_id: "421090a1-a19f-815d-b157-dc1f326c3e8c"

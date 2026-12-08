@@ -7,6 +7,7 @@ record_type: "version"
 version_label: "Ō Wairoa version"
 version_slug: "o-wairoa"
 version_count: 1
+website_visibility: "Public"
 category: "hīmene"
 tags:
   - "hīmene"
@@ -22,9 +23,11 @@ composer: "Richard Puanaki; Te Whetu o te Rawhiti"
 source: "PowerPoint import"
 featured: false
 public: true
+seo_description: ""
 audio: ""
 pdf: ""
 video_url: ""
+video_file: ""
 image: ""
 order: 68
 notion_page_id: "421090a1-a19f-818e-9c92-f9566832a2c8"

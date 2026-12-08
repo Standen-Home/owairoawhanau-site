@@ -7,6 +7,7 @@ record_type: "version"
 version_label: "Ō Wairoa version"
 version_slug: "o-wairoa"
 version_count: 1
+website_visibility: "Public"
 category: "waiata-tautoko"
 tags:
   - "local"
@@ -23,9 +24,11 @@ composer: "Taini Drummond"
 source: "PowerPoint import"
 featured: true
 public: true
+seo_description: ""
 audio: ""
 pdf: ""
 video_url: ""
+video_file: ""
 image: ""
 order: 20
 notion_page_id: "421090a1-a19f-81bc-9bdd-fcbd54266aff"

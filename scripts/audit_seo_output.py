@@ -8,7 +8,7 @@ import json
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
 from xml.etree import ElementTree
 
 
@@ -113,7 +113,7 @@ def output_url_for_path(path: Path, site_dir: Path, site_url: str) -> str:
         suffix = "/" + relative[: -len("index.html")]
     else:
         suffix = "/" + relative
-    return normalise_site_url(site_url) + suffix
+    return normalise_site_url(site_url) + quote(suffix, safe="/")
 
 
 def read_sitemap_urls(site_dir: Path) -> tuple[set[str], list[str]]:

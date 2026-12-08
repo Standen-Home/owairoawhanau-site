@@ -7,6 +7,7 @@ record_type: "waiata"
 version_label: "Imported PowerPoint version 52"
 version_slug: "powerpoint-52"
 version_count: 1
+website_visibility: "Public"
 category: "haka"
 tags:
 groups:
@@ -19,9 +20,11 @@ composer: "Piripi Taylor nō: Tuhoe"
 source: "PowerPoint import"
 featured: true
 public: true
+seo_description: ""
 audio: ""
 pdf: ""
 video_url: ""
+video_file: ""
 image: ""
 order: 52
 notion_page_id: "421090a1-a19f-8105-b1f3-c19f9fcb8642"

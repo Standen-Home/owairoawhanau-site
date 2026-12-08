@@ -7,6 +7,7 @@ record_type: "waiata"
 version_label: "Ō Wairoa version"
 version_slug: "o-wairoa"
 version_count: 1
+website_visibility: "Public"
 category: "waiata-a-ringa"
 tags:
 groups:
@@ -21,9 +22,11 @@ composer: ""
 source: ""
 featured: true
 public: true
+seo_description: ""
 audio: ""
 pdf: ""
 video_url: ""
+video_file: ""
 image: ""
 order: 78
 notion_page_id: "421090a1-a19f-8113-bb01-fc77f3d42434"
