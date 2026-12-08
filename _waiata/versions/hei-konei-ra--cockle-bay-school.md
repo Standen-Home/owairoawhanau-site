@@ -36,7 +36,7 @@ Kua haere ki te kainga e
 Mahi i o tupuna rā
 Haere rā haere rā
 
-Hei hei hei konei rā x3 — Katoa
+Hei hei hei konei rā  — Katoa
 
 E noho mai rā
 Nō reira ki ngā rōpū kapahaka
@@ -44,7 +44,8 @@ Kia u kia mau kia kaha rā
 Ki ngā wāhi whakangahau
 Kia whakakotahi tatou katoa
 
-WĀHINE: Hei e kui e koro mā
+Tama: Hei Hei, Hei Konei Rā x3
+Kōtiro: Hei e kui e koro mā
 Homai to aroha
 Nō reira whakanuia
 E noho mai rā
@@ -54,9 +55,11 @@ Kei te waiata
 Me haka pūkana
 Kei te mihi atu hei konei rā
 
-WĀHINE: Hei e kui e koro mā
+Tama: Hei Hei, Hei Konei Rā x3
+Kōtiro: Hei e kui e koro mā
 Homai to aroha
 Nō reira whakanuia
+
 E noho mai rā ee ee eee
 A HI!!!!!!</pre>
 

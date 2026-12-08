@@ -43,6 +43,10 @@ class WaiataTemplateTests(unittest.TestCase):
         self.assertIn("noindex: true", page)
         self.assertIn('video_file: "/assets/video/hei-konei-ra-cockle-bay-school.mp4"', page)
         self.assertIn("The singing video is available in the player above.", page)
+        self.assertEqual(page.count("Tama: Hei Hei, Hei Konei Rā x3"), 2)
+        self.assertEqual(page.count("Kōtiro: Hei e kui e koro mā"), 2)
+        self.assertNotIn("WĀHINE:", page)
+        self.assertIn("Hei hei hei konei rā  — Katoa", page)
         self.assertIn("page.video_file", layout)
         self.assertIn("<video controls playsinline", layout)
 
