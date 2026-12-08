@@ -32,31 +32,32 @@ permalink: "/waiata/hei-konei-ra/cockle-bay-school/"
 ## Kupu
 
 <pre class="lyrics">Ki ngā tini aituā e
-Kua haere ki te kāinga e
-Mahi i ō tūpuna rā
-Haere rā, haere rā
+Kua haere ki te kainga e
+Mahi i o tupuna rā
+Haere rā haere rā
 
-KATOA: Hei hei hei konei rā x3
+Hei hei hei konei rā x3 — Katoa
 
 E noho mai rā
-Nō reira ki ngā rōpū kapa haka
-Kia ū, kia mau, kia kaha rā
+Nō reira ki ngā rōpū kapahaka
+Kia u kia mau kia kaha rā
 Ki ngā wāhi whakangahau
-Kia whakakotahi tātou katoa
+Kia whakakotahi tatou katoa
 
-WĀHINE: Hei e kui, e koro mā
-Homai tō aroha
+WĀHINE: Hei e kui e koro mā
+Homai to aroha
 Nō reira whakanuia
 E noho mai rā
 
-Tēnei mātou ko te kura o Waipaparoa e
+Tenei matou ko te kura o Waipaparoa e
 Kei te waiata
 Me haka pūkana
-Kei te mihi atu, hei konei rā
+Kei te mihi atu hei konei rā
 
-WĀHINE: Hei hei hei konei rā x3
-
-E noho mai rā, e e e
+WĀHINE: Hei e kui e koro mā
+Homai to aroha
+Nō reira whakanuia
+E noho mai rā ee ee eee
 A HI!!!!!!</pre>
 
 ## Notes
