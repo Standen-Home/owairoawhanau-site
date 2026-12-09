@@ -8,7 +8,7 @@ version_label: "Ō Wairoa version"
 version_slug: "o-wairoa"
 version_count: 1
 website_visibility: "Public"
-category: "waiata-a-ringa"
+category: ["waiata-a-ringa"]
 tags:
 groups:
   - name: "Ō Wairoa Marae Waiata Wednesday"

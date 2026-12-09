@@ -8,7 +8,7 @@ version_label: "Ō Wairoa version"
 version_slug: "o-wairoa"
 version_count: 1
 website_visibility: "Public"
-category: "Waiata"
+category: ["Waiata"]
 tags:
   - "waiata"
   - "waiata a ringa"

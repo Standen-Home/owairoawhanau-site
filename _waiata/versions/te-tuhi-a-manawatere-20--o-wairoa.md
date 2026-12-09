@@ -8,7 +8,7 @@ version_label: "Ō Wairoa version"
 version_slug: "o-wairoa"
 version_count: 1
 website_visibility: "Public"
-category: "waiata-tautoko"
+category: ["Waiata Tautoko", "Waiata"]
 tags:
   - "local"
   - "Waiata Tautoko"

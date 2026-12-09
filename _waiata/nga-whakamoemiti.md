@@ -8,7 +8,7 @@ version_label: "Imported PowerPoint version 27"
 version_slug: "powerpoint-27"
 version_count: 1
 website_visibility: "Public"
-category: "Waiata"
+category: ["Waiata"]
 tags:
 groups:
 versions:

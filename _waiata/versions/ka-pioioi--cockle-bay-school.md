@@ -8,7 +8,7 @@ version_label: "Cockle Bay School version — group to confirm"
 version_slug: "cockle-bay-school"
 version_count: 1
 website_visibility: "Public"
-category: "Waiata"
+category: ["Waiata"]
 tags:
   - "waiata a ringa"
 groups:

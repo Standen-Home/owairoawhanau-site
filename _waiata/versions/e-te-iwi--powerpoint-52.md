@@ -8,7 +8,7 @@ version_label: "Imported PowerPoint version 52"
 version_slug: "powerpoint-52"
 version_count: 1
 website_visibility: "Public"
-category: "haka"
+category: ["haka"]
 tags:
 groups:
 versions:

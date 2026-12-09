@@ -4,23 +4,23 @@ title: "Hei konei Rā"
 title_en: ""
 slug: "hei-konei-ra"
 record_type: "version"
-version_label: "Cockle Bay School unlisted version"
+version_label: "Cockle Bay School Shortened Version"
 version_slug: "cockle-bay-school"
 version_count: 1
 website_visibility: "Unlisted"
-category: "poroporoaki"
+category: ["poroporoaki"]
 tags:
   - "waiata poroporoaki"
 groups:
   - name: "Cockle Bay Senior Kapa Haka"
     slug: "cockle-bay-senior-kapa-haka"
 versions:
-  - label: "Cockle Bay School unlisted version"
+  - label: "Cockle Bay School Shortened Version"
     slug: "cockle-bay-school"
     url: "/waiata/hei-konei-ra/cockle-bay-school/"
     default: false
 composer: "Henare Mahanga"
-source: "Kate's singing reference for Cockle Bay School"
+source: "Matua Hemi & Whaea Kate"
 featured: false
 public: false
 seo_description: "Unlisted Hei Konei Rā practice page for Cockle Bay Senior Kapa Haka."
@@ -147,4 +147,4 @@ E noho mai rā eeeeee
 Goodbye to those staying
 
 ## Notes
-Kate’s Cockle Bay School video is uploaded and playable on the unlisted noindex website page. Keep Website Visibility set to Unlisted; the page is not password-protected.
+Whaea Kate’s video to assist with practicing at home. Not to be widely distributed at this time.
