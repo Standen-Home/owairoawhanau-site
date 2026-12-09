@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080" role="img" aria-labelledby="title desc">
+  <title id="title">Rā whānau ki a koe, Manaia Drummond</title>
+  <desc id="desc">A warm gold, deep red, black and blue birthday pānui from Ō Wairoa Whānau.</desc>
+  <defs>
+    <pattern id="weave" width="96" height="48" patternUnits="userSpaceOnUse">
+      <rect width="96" height="48" fill="#090303"/>
+      <path d="M0 24 24 0 48 24 72 0 96 24 72 48 48 24 24 48Z" fill="#EFCE2B"/>
+      <path d="M24 24 48 0 72 24 48 48Z" fill="#85200E"/>
+      <circle cx="48" cy="24" r="7" fill="#2180B5"/>
+    </pattern>
+    <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="18" flood-color="#090303" flood-opacity="0.16"/>
+    </filter>
+  </defs>
+
+  <rect width="1080" height="1080" fill="#EFCE2B"/>
+  <rect y="0" width="1080" height="72" fill="url(#weave)"/>
+  <rect y="1008" width="1080" height="72" fill="url(#weave)"/>
+
+  <path d="M0 178 C180 104 318 244 540 158 C762 72 900 212 1080 138 L1080 0 L0 0Z" fill="#85200E" opacity="0.96"/>
+  <path d="M0 902 C180 976 318 836 540 922 C762 1008 900 868 1080 942 L1080 1080 L0 1080Z" fill="#2180B5" opacity="0.96"/>
+
+  <rect x="94" y="120" width="892" height="840" rx="32" fill="#FBFAF7" stroke="#090303" stroke-width="7" filter="url(#softShadow)"/>
+  <rect x="118" y="144" width="844" height="792" rx="22" fill="none" stroke="#85200E" stroke-width="3"/>
+
+  <g fill="#2180B5">
+    <circle cx="170" cy="196" r="12"/><circle cx="910" cy="196" r="12"/>
+    <circle cx="170" cy="900" r="12"/><circle cx="910" cy="900" r="12"/>
+  </g>
+  <g stroke="#EFCE2B" stroke-width="10" stroke-linecap="round">
+    <path d="M206 196h158"/><path d="M716 196h158"/>
+    <path d="M206 900h158"/><path d="M716 900h158"/>
+  </g>
+
+  <text x="540" y="286" text-anchor="middle" fill="#85200E" font-family="Georgia, 'Times New Roman', serif" font-size="54" font-weight="700" letter-spacing="4">RĀ WHĀNAU KI A KOE</text>
+  <path d="M320 326 H760" stroke="#EFCE2B" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="296" cy="326" r="9" fill="#2180B5"/><circle cx="784" cy="326" r="9" fill="#2180B5"/>
+
+  <text x="540" y="458" text-anchor="middle" fill="#090303" font-family="Arial, Helvetica, sans-serif" font-size="100" font-weight="800">Manaia</text>
+  <text x="540" y="555" text-anchor="middle" fill="#090303" font-family="Arial, Helvetica, sans-serif" font-size="88" font-weight="800">Drummond</text>
+
+  <text x="540" y="660" text-anchor="middle" fill="#85200E" font-family="Georgia, 'Times New Roman', serif" font-size="39" font-weight="700">Ngā mihi mahana ki a koe</text>
+  <text x="540" y="710" text-anchor="middle" fill="#85200E" font-family="Georgia, 'Times New Roman', serif" font-size="39" font-weight="700">i tō rā whānau.</text>
+
+  <text x="540" y="788" text-anchor="middle" fill="#403F3F" font-family="Arial, Helvetica, sans-serif" font-size="29">May your day be filled with aroha, laughter,</text>
+  <text x="540" y="830" text-anchor="middle" fill="#403F3F" font-family="Arial, Helvetica, sans-serif" font-size="29">and the warmth of whānau.</text>
+
+  <text x="540" y="874" text-anchor="middle" fill="#090303" font-family="Arial, Helvetica, sans-serif" font-size="27" font-weight="700" letter-spacing="2">NĀ Ō WAIROA WHĀNAU</text>
+</svg>
