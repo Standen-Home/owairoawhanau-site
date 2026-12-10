@@ -20,8 +20,11 @@ jobs:
       KLAVIYO_SOURCE_CAMPAIGN_ID: "01M8WBDXNQT0P2GW5ASC0ZK2CC"
       KLAVIYO_DRAFT_CAMPAIGN_NAME: "DRAFT ONLY - Happy Birthday Manaia Drummond - 10 Dec 2026"
       KLAVIYO_DRAFT_SUBJECT: "Rā whānau ki a koe, Manaia!"
-      KLAVIYO_DRAFT_PREVIEW: "Birthday wishes for Manaia Drummond from Ō Wairoa Whānau."
+      KLAVIYO_DRAFT_PREVIEW: "Birthday wishes for Manaia, two photo spaces, and this week's upcoming pānui."
       KLAVIYO_TEMPLATE_EDITOR_TYPE: "SYSTEM_DRAGGABLE"
+      KLAVIYO_EXISTING_CAMPAIGN_ID: "01M9ECJ6ZKBD8Z2FP4PEN6NTFK"
+      KLAVIYO_EXISTING_MESSAGE_ID: "01M9ECJ71BYNPH996GC6C7YHJ7"
+      KLAVIYO_EXISTING_TEMPLATE_ID: "VaMGBE"
       SITE_URL: "https://owairoawhanau.co.nz"
     steps:
       - name: Checkout
@@ -43,7 +46,7 @@ jobs:
       - name: Summary
         run: |
           {
-            echo "Created Manaia's birthday pānui as an unscheduled Klaviyo draft."
+            echo "Updated Manaia's birthday pānui as an unscheduled Klaviyo draft."
             echo "Campaign ID: ${{ steps.create_campaign.outputs.campaign_id }}"
             echo "Campaign name: ${{ steps.create_campaign.outputs.campaign_name }}"
             echo "Message ID: ${{ steps.create_campaign.outputs.message_id }}"

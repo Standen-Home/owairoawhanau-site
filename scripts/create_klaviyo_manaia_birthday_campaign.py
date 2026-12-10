@@ -21,8 +21,20 @@ Rā whānau ki a koe, Manaia Drummond!
 
 Ngā mihi mahana ki a koe i tō rā whānau. May your day be filled with aroha, laughter, and the warmth of whānau.
 
-View the birthday pānui:
+Upcoming pānui
+
+Mahi Ngahere
+Friday 11 December 2026 — 9.00am–10.00am
+
+Waka Wānanga
+Saturday 12 December 2026
+
+Mahi Ngahere
+Friday 18 December 2026 — 9.00am–10.00am
+
+View the birthday pānui and full calendar:
 {POST_URL}
+https://owairoawhanau.co.nz/calendar/
 
 Nā Ō Wairoa Whānau
 
@@ -50,6 +62,19 @@ def birthday_html() -> str:
 <p style="margin:0 0 14px;">Ngā mihi mahana ki a koe i tō rā whānau.</p>
 <p style="margin:0;">May your day be filled with aroha, laughter, and the warmth of whānau.</p>
 </td></tr>
+<tr><td style="padding:8px 12px 22px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="6"><tr>
+<td width="50%" valign="middle" style="height:210px;border:2px dashed #B09B80;background:#FBFAF7;text-align:center;color:#5B524B;font-size:15px;"><strong>Manaia photo 1</strong><br><span style="font-size:12px;">Add photo here</span></td>
+<td width="50%" valign="middle" style="height:210px;border:2px dashed #B09B80;background:#FBFAF7;text-align:center;color:#5B524B;font-size:15px;"><strong>Manaia photo 2</strong><br><span style="font-size:12px;">Add photo here</span></td>
+</tr></table>
+</td></tr>
+<tr><td style="padding:22px 18px;text-align:center;border-top:1px solid #CCCCCC;font-size:16px;line-height:1.5;">
+<h2 style="font-size:24px;color:#85200E;margin:0 0 18px;">Upcoming pānui</h2>
+<p style="margin:0 0 18px;"><strong><u>Friday | 11 December 2026</u></strong><br><strong>Mahi Ngahere — 9.00am–10.00am</strong></p>
+<p style="margin:0 0 18px;"><strong><u>Saturday | 12 December 2026</u></strong><br><strong>Waka Wānanga</strong></p>
+<p style="margin:0 0 18px;"><strong><u>Friday | 18 December 2026</u></strong><br><strong>Mahi Ngahere — 9.00am–10.00am</strong></p>
+<p style="margin:0;"><a href="https://owairoawhanau.co.nz/calendar/" style="color:#85200E;font-weight:700;">Open the full calendar</a></p>
+</td></tr>
 <tr><td style="padding:18px;border-top:1px solid #CCCCCC;font-size:16px;text-align:center;"><strong>Nā Ō Wairoa Whānau</strong></td></tr>
 <tr><td style="background:#85200E;color:#FFFFFF;text-align:center;padding:12px;">Ō Wairoa Whānau</td></tr>
 <tr><td style="background:#FBFAF7;text-align:center;padding:12px 18px;font-size:12px;">
@@ -61,12 +86,36 @@ No longer want to receive these emails? <a href="{{% unsubscribe %}}" style="col
 </body></html>"""
 
 
+def photo_placeholder_block() -> dict:
+    content = """
+<table role="presentation" width="100%" cellpadding="0" cellspacing="6"><tr>
+<td width="50%" valign="middle" style="height:210px;border:2px dashed #B09B80;background:#FBFAF7;text-align:center;color:#5B524B;font-family:Arial,Helvetica,sans-serif;font-size:15px;"><strong>Manaia photo 1</strong><br><span style="font-size:12px;">Add photo here</span></td>
+<td width="50%" valign="middle" style="height:210px;border:2px dashed #B09B80;background:#FBFAF7;text-align:center;color:#5B524B;font-family:Arial,Helvetica,sans-serif;font-size:15px;"><strong>Manaia photo 2</strong><br><span style="font-size:12px;">Add photo here</span></td>
+</tr></table>
+""".strip()
+    return {
+        "content_type": "block",
+        "type": "html",
+        "data": {
+            "content": content,
+            "display_options": base.dnd_display(),
+        },
+    }
+
+
 def birthday_definition() -> dict:
     greeting = "Kia ora, {{ person.first_name|default:'e hoa' }}."
     message = """
 <div style="text-align:center;"><strong style="color:#85200E;font-size:28px;">Rā whānau ki a koe, Manaia!</strong></div>
 <p style="text-align:center;font-size:16px;">Ngā mihi mahana ki a koe i tō rā whānau.</p>
 <p style="text-align:center;font-size:16px;">May your day be filled with aroha, laughter, and the warmth of whānau.</p>
+""".strip()
+    events = """
+<div style="text-align:center;"><strong style="color:#85200E;font-size:24px;">Upcoming pānui</strong></div>
+<p style="text-align:center;font-size:16px;"><br><strong><u>Friday | 11 December 2026</u></strong><br><strong>Mahi Ngahere — 9.00am–10.00am</strong></p>
+<p style="text-align:center;font-size:16px;"><strong><u>Saturday | 12 December 2026</u></strong><br><strong>Waka Wānanga</strong></p>
+<p style="text-align:center;font-size:16px;"><strong><u>Friday | 18 December 2026</u></strong><br><strong>Mahi Ngahere — 9.00am–10.00am</strong></p>
+<p style="text-align:center;font-size:16px;"><a href="https://owairoawhanau.co.nz/calendar/">Open the full calendar</a></p>
 """.strip()
     footer = """
 <div style="text-align:center;font-size:12px;">No longer want to receive these emails? <a href="{% unsubscribe %}">Unsubscribe</a><br><a href="{% manage_preferences %}">Manage preferences</a><br>{{ organization.name }}<br>{{ organization.full_address }}</div>
@@ -81,6 +130,8 @@ def birthday_definition() -> dict:
                 base.dnd_section([base.dnd_text_block(greeting, color="#403F3F")]),
                 base.dnd_section([base.dnd_image_block(IMAGE_URL, "Rā whānau ki a koe, Manaia Drummond", POST_URL)]),
                 base.dnd_section([base.dnd_text_block(message, align="center", size=16)]),
+                base.dnd_section([photo_placeholder_block()]),
+                base.dnd_section([base.dnd_rule_block(), base.dnd_text_block(events, align="center", size=16)]),
                 base.dnd_section([base.dnd_rule_block(), base.dnd_text_block("<div style=\"text-align:center;\"><strong>Nā Ō Wairoa Whānau</strong></div>", align="center")]),
                 base.dnd_section([base.dnd_text_block("Ō Wairoa Whānau", align="center", color="#FFFFFF")], background="#85200E"),
                 base.dnd_section([base.dnd_text_block(footer, align="center", size=12, color="#3E3D3D")], background="#FBFAF7"),
