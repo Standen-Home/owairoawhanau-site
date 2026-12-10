@@ -1,0 +1,55 @@
+name: Create New Manaia Birthday and Weekly Pānui Draft
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  create-draft:
+    runs-on: ubuntu-latest
+    env:
+      KLAVIYO_API_CREATE_KEY: ${{ secrets.KLAVIYO_API_CREATE_KEY }}
+      KLAVIYO_API_KEY: ${{ secrets.KLAVIYO_API_KEY }}
+      KLAVIYO_REVISION: "2026-07-15"
+      KLAVIYO_SOURCE_CAMPAIGN_ID: "01M8WBDXNQT0P2GW5ASC0ZK2CC"
+      KLAVIYO_DRAFT_CAMPAIGN_NAME: "DRAFT ONLY - Manaia Birthday + Pānui o te wiki - 11 Dec 2026"
+      KLAVIYO_DRAFT_SUBJECT: "Rā whānau ki a koe, Manaia! | Pānui o te wiki"
+      KLAVIYO_DRAFT_PREVIEW: "Celebrating Manaia, Waka Wānanga details, and this week's upcoming pānui."
+      KLAVIYO_TEMPLATE_EDITOR_TYPE: "SYSTEM_DRAGGABLE"
+      SITE_URL: "https://owairoawhanau.co.nz"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Stop if Klaviyo API secret is not configured
+        if: env.KLAVIYO_API_CREATE_KEY == '' && env.KLAVIYO_API_KEY == ''
+        run: |
+          echo "Klaviyo API secret is not configured."
+          exit 1
+
+      - name: Confirm birthday image is live
+        run: curl --fail --silent --show-error --retry 12 --retry-delay 10 --retry-all-errors "https://owairoawhanau.co.nz/assets/images/panui/2026-12-10-manaia-drummond-birthday.png" --output /dev/null
+
+      - name: Create new unscheduled draft campaign
+        id: create_campaign
+        run: python3 scripts/create_klaviyo_manaia_birthday_weekly_campaign.py
+
+      - name: Summary
+        run: |
+          {
+            echo "Created a new Manaia birthday and weekly pānui as an unscheduled Klaviyo draft."
+            echo "Campaign ID: ${{ steps.create_campaign.outputs.campaign_id }}"
+            echo "Campaign name: ${{ steps.create_campaign.outputs.campaign_name }}"
+            echo "Message ID: ${{ steps.create_campaign.outputs.message_id }}"
+            echo "Template ID: ${{ steps.create_campaign.outputs.template_id }}"
+            echo "Template editor type: ${{ steps.create_campaign.outputs.template_editor_type }}"
+            echo "Status: ${{ steps.create_campaign.outputs.status }}"
+            echo "Scheduled at: ${{ steps.create_campaign.outputs.scheduled_at }}"
+            echo "Send time: ${{ steps.create_campaign.outputs.send_time }}"
+          } >> "$GITHUB_STEP_SUMMARY"
