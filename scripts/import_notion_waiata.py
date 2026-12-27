@@ -28,6 +28,33 @@ GROUP_DATABASE_ID = "41c090a1-a19f-8042-814a-f42c5bfa75f1"
 NOTION_VERSION = "2026-03-11"
 MAX_RICH_TEXT_CHARS = 1900
 
+PENDING_REVIEW_STATUSES = {"Draft", "Under Review", "Changes Requested"}
+PUBLISH_REVIEW_STATUS = "Approved"
+UNPUBLISH_REVIEW_STATUS = "Approved for Unpublishing"
+WEBSITE_VISIBILITIES = {"Public", "Unlisted", "Draft"}
+
+
+def review_action(properties: dict[str, Any]) -> tuple[str, str]:
+    review_status = str(property_value(properties, "Review Status") or "").strip()
+    if not review_status:
+        raise ValueError("missing Review Status")
+    if review_status not in PENDING_REVIEW_STATUSES | {PUBLISH_REVIEW_STATUS, UNPUBLISH_REVIEW_STATUS}:
+        raise ValueError(f"unknown Review Status: {review_status!r}")
+    visibility = str(property_value(properties, "Website Visibility") or "").strip()
+    if not visibility:
+        raise ValueError("missing Website Visibility")
+    if visibility not in WEBSITE_VISIBILITIES:
+        raise ValueError(f"unknown Website Visibility: {visibility!r}")
+    if review_status in PENDING_REVIEW_STATUSES:
+        return "freeze", visibility
+    if review_status == PUBLISH_REVIEW_STATUS:
+        if visibility == "Draft":
+            raise ValueError("inconsistent approval: Approved requires Public or Unlisted visibility")
+        return "publish", visibility
+    if visibility != "Draft":
+        raise ValueError("inconsistent approval: Approved for Unpublishing requires Draft visibility")
+    return "unpublish", visibility
+
 
 def notion_request(path: str, token: str, method: str = "GET", payload: dict[str, Any] | None = None) -> dict[str, Any]:
     request = urllib.request.Request(
@@ -140,6 +167,10 @@ def title_property(value: str) -> dict[str, Any]:
 
 def select_property(value: str) -> dict[str, Any]:
     return {"select": {"name": value}} if value else {"select": None}
+
+
+def status_property(value: str) -> dict[str, Any]:
+    return {"status": {"name": value}} if value else {"status": None}
 
 
 def multi_select_property(values: list[str]) -> dict[str, Any]:
@@ -269,6 +300,8 @@ def page_properties(record: dict[str, Any]) -> dict[str, Any]:
         "Translation": section_property(str(record.get("_body") or ""), "Translation"),
         "Meaning": text_property(meaning_text(str(record.get("_body") or ""))),
         "Notes": section_property(str(record.get("_body") or ""), "Notes"),
+        "Review Status": status_property("Approved"),
+        "Website Visibility": select_property("Public" if record.get("public") is True else "Draft"),
         "Content Status": select_property("Published" if record.get("public") is True else "Draft"),
     }
 
@@ -668,6 +701,166 @@ def build_structured_outputs(
     return outputs
 
 
+def read_managed_waiata_families(repo_root: Path) -> dict[str, dict[Path, str]]:
+    families: dict[str, dict[Path, str]] = {}
+    waiata_dir = repo_root / "_waiata"
+    if not waiata_dir.exists():
+        return families
+    for path in sorted(waiata_dir.rglob("*.md")):
+        if path.name == "sample-waiata.md":
+            continue
+        content = path.read_text(encoding="utf-8")
+        try:
+            metadata, _ = split_front_matter(content)
+        except ValueError:
+            continue
+        if metadata.get("source_of_truth") != "notion":
+            continue
+        parent_id = str(metadata.get("notion_page_id") or "").strip()
+        if not parent_id:
+            raise ValueError(f"managed waiata has no notion_page_id: {path.relative_to(repo_root)}")
+        families.setdefault(parent_id, {})[path.relative_to(repo_root)] = content
+    return families
+
+
+def read_managed_group_outputs(repo_root: Path) -> dict[Path, str]:
+    groups: dict[Path, str] = {}
+    group_dir = repo_root / "_groups"
+    if not group_dir.exists():
+        return groups
+    for path in sorted(group_dir.glob("*.md")):
+        content = path.read_text(encoding="utf-8")
+        try:
+            metadata, _ = split_front_matter(content)
+        except ValueError:
+            continue
+        if metadata.get("source_of_truth") == "notion":
+            groups[path.relative_to(repo_root)] = content
+    return groups
+
+
+def render_group_output(metadata: dict[str, Any], waiata: list[dict[str, Any]]) -> str:
+    front_matter = [
+        "---",
+        "layout: group",
+        f"title: {yaml_scalar(metadata.get('title', ''))}",
+        f"slug: {yaml_scalar(metadata.get('slug', ''))}",
+        f"permalink: {yaml_scalar(metadata.get('permalink', ''))}",
+        f"description: {yaml_scalar(metadata.get('description', ''))}",
+        f"seo_description: {yaml_scalar(metadata.get('seo_description') or metadata.get('description', ''))}",
+        "public: true",
+        "noindex: true",
+        "sitemap: false",
+        "waiata:",
+        *[
+            line
+            for item in waiata
+            for line in (
+                f"  - title: {yaml_scalar(item.get('title'))}",
+                f"    category: {yaml_scalar(item.get('category'))}",
+                f"    version_label: {yaml_scalar(item.get('version_label'))}",
+                f"    version_url: {yaml_scalar(item.get('version_url'))}",
+            )
+        ],
+        "source_of_truth: notion",
+        "---",
+        "",
+    ]
+    return "\n".join(front_matter)
+
+
+def merge_frozen_group_contributions(
+    generated: dict[Path, str], existing: dict[Path, str], frozen_version_urls: set[str]
+) -> dict[Path, str]:
+    merged = dict(generated)
+    for path, content in existing.items():
+        metadata, _ = split_front_matter(content)
+        frozen_items = [
+            item
+            for item in metadata.get("waiata") or []
+            if isinstance(item, dict) and str(item.get("version_url") or "") in frozen_version_urls
+        ]
+        if not frozen_items:
+            continue
+        if path in merged:
+            current_metadata, _ = split_front_matter(merged[path])
+            items_by_url = {
+                str(item.get("version_url") or ""): item
+                for item in current_metadata.get("waiata") or []
+                if isinstance(item, dict)
+            }
+            for item in frozen_items:
+                items_by_url[str(item.get("version_url") or "")] = item
+            items = sorted(items_by_url.values(), key=lambda item: str(item.get("title") or "").casefold())
+            merged[path] = render_group_output(current_metadata, items)
+        else:
+            merged[path] = render_group_output(metadata, frozen_items)
+    return merged
+
+
+def plan_structured_outputs(
+    repo_root: Path, rows: list[dict[str, Any]], groups_by_id: dict[str, dict[str, Any]]
+) -> dict[Path, str]:
+    decisions: dict[str, tuple[str, str]] = {}
+    seen_ids: set[str] = set()
+    for row in rows:
+        row_id = str(row.get("id") or "").strip()
+        if not row_id:
+            raise ValueError("Notion waiata row has no page id")
+        if row_id in seen_ids:
+            raise ValueError(f"duplicate Notion waiata page id: {row_id}")
+        seen_ids.add(row_id)
+        decisions[row_id] = review_action(row.get("properties", {}))
+
+    parents = {
+        row["id"]: row
+        for row in rows
+        if property_value(row.get("properties", {}), "Record Type") == "Waiata"
+    }
+    versions_by_parent: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        if property_value(row.get("properties", {}), "Record Type") != "Version":
+            continue
+        for parent_id in property_value(row.get("properties", {}), "Parent Waiata") or []:
+            versions_by_parent.setdefault(parent_id, []).append(row)
+
+    existing_families = read_managed_waiata_families(repo_root)
+    frozen_parent_ids = set(existing_families) - set(parents)
+    approved_rows: list[dict[str, Any]] = []
+    for parent_id, parent in parents.items():
+        parent_action, _ = decisions[parent_id]
+        versions = versions_by_parent.get(parent_id, [])
+        if parent_action == "freeze" or any(decisions[version["id"]][0] == "freeze" for version in versions):
+            frozen_parent_ids.add(parent_id)
+            continue
+        if parent_action == "unpublish":
+            continue
+        approved_rows.append(parent)
+        approved_rows.extend(version for version in versions if decisions[version["id"]][0] == "publish")
+
+    generated = build_structured_outputs(approved_rows, groups_by_id)
+    generated_groups = {path: content for path, content in generated.items() if path.parts[0] == "_groups"}
+    outputs = {path: content for path, content in generated.items() if path.parts[0] == "_waiata"}
+    frozen_version_urls: set[str] = set()
+    for parent_id in frozen_parent_ids:
+        for path, content in existing_families.get(parent_id, {}).items():
+            if path in outputs:
+                raise ValueError(f"duplicate generated output path: {path}")
+            outputs[path] = content
+            metadata, _ = split_front_matter(content)
+            if metadata.get("record_type") == "version" and metadata.get("permalink"):
+                frozen_version_urls.add(str(metadata["permalink"]))
+
+    group_outputs = merge_frozen_group_contributions(
+        generated_groups, read_managed_group_outputs(repo_root), frozen_version_urls
+    )
+    for path, content in group_outputs.items():
+        if path in outputs:
+            raise ValueError(f"duplicate generated output path: {path}")
+        outputs[path] = content
+    return outputs
+
+
 def sync_outputs(
     repo_root: Path, outputs: dict[Path, str], dry_run: bool = False
 ) -> tuple[list[Path], list[Path]]:
@@ -722,7 +915,7 @@ def pull_public(repo_root: Path, token: str, dry_run: bool = False) -> tuple[int
     if structured:
         validate_structured_rows(rows)
         group_rows = query_data_source_rows(GROUP_DATA_SOURCE_ID, token)
-        outputs = build_structured_outputs(rows, build_group_index(group_rows))
+        outputs = plan_structured_outputs(repo_root, rows, build_group_index(group_rows))
         written, removed = sync_outputs(repo_root, outputs, dry_run)
         canonical_count = sum(
             1

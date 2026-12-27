@@ -30,8 +30,9 @@ layout: default
           <label for="resource-tag">Tag</label>
           <select id="resource-tag">
             <option value="">All</option>
+            {% assign public_resources = site.resources | where: "public", true %}
             {% assign tags = "" | split: "" %}
-            {% for r in site.resources %}
+            {% for r in public_resources %}
               {% if r.tags %}{% assign tags = tags | concat: r.tags %}{% endif %}
             {% endfor %}
             {% assign tags = tags | uniq | sort %}
@@ -44,7 +45,7 @@ layout: default
         <p class="note" style="margin:.6rem 0 0 0"><span id="resource-count">0</span> resources</p>
 
         <div class="resource-list">
-          {% assign resources_sorted = site.resources | sort: "title" %}
+          {% assign resources_sorted = public_resources | sort: "title" %}
           {% for r in resources_sorted %}
             {% include resource-card.html r=r %}
           {% endfor %}

@@ -11,6 +11,28 @@ spec.loader.exec_module(notion_waiata)
 
 
 class NotionWaiataTests(unittest.TestCase):
+    def test_review_action_requires_known_consistent_statuses(self):
+        def props(review, visibility):
+            return {
+                "Review Status": {"type": "status", "status": {"name": review} if review else None},
+                "Website Visibility": {"type": "select", "select": {"name": visibility} if visibility else None},
+            }
+
+        self.assertEqual(notion_waiata.review_action(props("Draft", "Draft")), ("freeze", "Draft"))
+        self.assertEqual(notion_waiata.review_action(props("Approved", "Public")), ("publish", "Public"))
+        self.assertEqual(
+            notion_waiata.review_action(props("Approved for Unpublishing", "Draft")),
+            ("unpublish", "Draft"),
+        )
+        with self.assertRaisesRegex(ValueError, "missing Review Status"):
+            notion_waiata.review_action(props("", "Draft"))
+        with self.assertRaisesRegex(ValueError, "unknown Review Status"):
+            notion_waiata.review_action(props("Ready", "Public"))
+        with self.assertRaisesRegex(ValueError, "unknown Website Visibility"):
+            notion_waiata.review_action(props("Draft", "Members"))
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            notion_waiata.review_action(props("Approved", "Draft"))
+
     def test_build_group_index_uses_optional_website_description_with_fallback(self):
         def group_row(row_id, name, slug, description, website_description=""):
             return {
@@ -71,6 +93,8 @@ class NotionWaiataTests(unittest.TestCase):
         self.assertTrue(properties["Public"]["checkbox"])
         self.assertEqual(properties["Video URL"]["url"], "https://youtu.be/example")
         self.assertGreater(len(properties["Website Body Markdown"]["rich_text"]), 1)
+        self.assertEqual(properties["Review Status"]["status"]["name"], "Approved")
+        self.assertEqual(properties["Website Visibility"]["select"]["name"], "Public")
         self.assertEqual(properties["Website Path"]["rich_text"][0]["text"]["content"], "test-waiata.md")
 
     def test_build_markdown_uses_stable_website_path_and_source_id(self):
@@ -572,6 +596,115 @@ class NotionWaiataTests(unittest.TestCase):
         )
 
         self.assertEqual(outputs, {})
+
+    def test_structured_plan_freezes_pending_family_and_updates_unrelated_approved_family(self):
+        def prop(kind, value):
+            if kind == "title":
+                return {"type": kind, kind: [{"plain_text": value}]}
+            if kind == "rich_text":
+                return {"type": kind, kind: [{"plain_text": value}] if value else []}
+            if kind in {"select", "status"}:
+                return {"type": kind, kind: {"name": value} if value else None}
+            return {"type": kind, kind: value}
+
+        def parent(row_id, name, slug, review="Approved", visibility="Public"):
+            return {"id": row_id, "properties": {
+                "Name": prop("title", name), "Record Type": prop("select", "Waiata"),
+                "Review Status": prop("status", review), "Website Visibility": prop("select", visibility),
+                "Website Slug": prop("rich_text", slug), "Category": prop("select", "waiata"),
+            }}
+
+        def version(row_id, parent_id, label, slug, review="Approved", visibility="Public"):
+            return {"id": row_id, "properties": {
+                "Name": prop("title", label), "Record Type": prop("select", "Version"),
+                "Review Status": prop("status", review), "Website Visibility": prop("select", visibility),
+                "Parent Waiata": prop("relation", [{"id": parent_id}]),
+                "Version Name": prop("rich_text", label), "Version Slug": prop("rich_text", slug),
+                "Default Version": prop("checkbox", True), "Groups": prop("relation", [{"id": "group"}]),
+                "Kupu": prop("rich_text", f"New {label}"),
+            }}
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            versions_dir = root / "_waiata" / "versions"
+            groups_dir = root / "_groups"
+            versions_dir.mkdir(parents=True)
+            groups_dir.mkdir()
+            frozen_canonical = "---\nrecord_type: waiata\nnotion_page_id: parent-a\nnotion_version_page_id: version-a\nsource_of_truth: notion\n---\nFrozen canonical"
+            frozen_version = "---\nrecord_type: version\npermalink: /waiata/a-old/a-version/\nnotion_page_id: parent-a\nnotion_version_page_id: version-a\nsource_of_truth: notion\n---\nFrozen version"
+            (root / "_waiata" / "a-old.md").write_text(frozen_canonical, encoding="utf-8")
+            (versions_dir / "a-old--a-version.md").write_text(frozen_version, encoding="utf-8")
+            for parent_id, version_id, slug in (("parent-b", "version-b", "b-old"), ("parent-c", "version-c", "c-old")):
+                (root / "_waiata" / f"{slug}.md").write_text(
+                    f"---\nrecord_type: waiata\nnotion_page_id: {parent_id}\nnotion_version_page_id: {version_id}\nsource_of_truth: notion\n---\nOld",
+                    encoding="utf-8",
+                )
+                (versions_dir / f"{slug}--old.md").write_text(
+                    f"---\nrecord_type: version\npermalink: /waiata/{slug}/old/\nnotion_page_id: {parent_id}\nnotion_version_page_id: {version_id}\nsource_of_truth: notion\n---\nOld",
+                    encoding="utf-8",
+                )
+            (groups_dir / "practice.md").write_text(
+                "---\nlayout: group\ntitle: Practice\nslug: practice\npermalink: /groups/practice/\npublic: true\nwaiata:\n"
+                "  - title: Frozen A\n    category: waiata\n    version_label: A version\n    version_url: /waiata/a-old/a-version/\n"
+                "  - title: Old B\n    category: waiata\n    version_label: Old B\n    version_url: /waiata/b-old/old/\n"
+                "source_of_truth: notion\n---\n",
+                encoding="utf-8",
+            )
+            rows = [
+                parent("parent-a", "Changed A", "../malformed", "Under Review", "Public"),
+                version("version-a", "parent-a", "Changed A version", "../malformed"),
+                parent("parent-b", "Approved B", "b-new"),
+                version("version-b", "parent-b", "New B", "new"),
+                parent("parent-c", "Remove C", "c-old", "Approved for Unpublishing", "Draft"),
+                version("version-c", "parent-c", "C", "old"),
+                parent("parent-d", "New pending", "../malformed", "Draft", "Draft"),
+                version("version-d", "parent-d", "Pending", "../malformed", "Draft", "Draft"),
+            ]
+            outputs = notion_waiata.plan_structured_outputs(
+                root,
+                rows,
+                {"group": {"name": "Practice", "slug": "practice", "description": "", "seo_description": "", "order": 1, "public": True}},
+            )
+
+            self.assertEqual(outputs[Path("_waiata/a-old.md")], frozen_canonical)
+            self.assertEqual(outputs[Path("_waiata/versions/a-old--a-version.md")], frozen_version)
+            self.assertIn(Path("_waiata/b-new.md"), outputs)
+            self.assertIn(Path("_waiata/versions/b-new--new.md"), outputs)
+            self.assertNotIn(Path("_waiata/b-old.md"), outputs)
+            self.assertNotIn(Path("_waiata/c-old.md"), outputs)
+            self.assertFalse(any("parent-d" in content for content in outputs.values()))
+            group = outputs[Path("_groups/practice.md")]
+            self.assertIn('version_url: "/waiata/a-old/a-version/"', group)
+            self.assertIn('version_url: "/waiata/b-new/new/"', group)
+            self.assertNotIn('/waiata/b-old/old/', group)
+
+    def test_pull_public_uses_approval_aware_structured_plan(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "_waiata").mkdir()
+            frozen = "---\nrecord_type: waiata\nnotion_page_id: parent\nsource_of_truth: notion\n---\nFrozen"
+            (root / "_waiata" / "frozen.md").write_text(frozen, encoding="utf-8")
+            rows = [{"id": "parent", "properties": {
+                "Name": {"type": "title", "title": [{"plain_text": "Changed"}]},
+                "Record Type": {"type": "select", "select": {"name": "Waiata"}},
+                "Review Status": {"type": "status", "status": {"name": "Under Review"}},
+                "Website Visibility": {"type": "select", "select": {"name": "Public"}},
+                "Website Slug": {"type": "rich_text", "rich_text": [{"plain_text": "../bad"}]},
+            }}]
+            original_rows = notion_waiata.query_rows
+            original_groups = notion_waiata.query_data_source_rows
+            notion_waiata.query_rows = lambda token: rows
+            notion_waiata.query_data_source_rows = lambda data_source_id, token: []
+            try:
+                count, written, removed = notion_waiata.pull_public(root, "token")
+            finally:
+                notion_waiata.query_rows = original_rows
+                notion_waiata.query_data_source_rows = original_groups
+
+            self.assertEqual(count, 1)
+            self.assertEqual(written, [Path("_waiata/frozen.md")])
+            self.assertEqual(removed, [])
+            self.assertEqual((root / "_waiata" / "frozen.md").read_text(encoding="utf-8"), frozen)
 
     def test_sync_outputs_removes_only_stale_notion_generated_files(self):
         with tempfile.TemporaryDirectory() as temp_dir:

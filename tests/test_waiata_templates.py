@@ -52,6 +52,14 @@ class WaiataTemplateTests(unittest.TestCase):
         self.assertIn("page.video_file", layout)
         self.assertIn("<video controls playsinline", layout)
 
+    def test_resource_indexes_list_only_public_resources(self):
+        index = (ROOT / "_layouts" / "resources-index.html").read_text(encoding="utf-8")
+        resource = (ROOT / "_layouts" / "resource.html").read_text(encoding="utf-8")
+        header = (ROOT / "_includes" / "header.html").read_text(encoding="utf-8")
+        self.assertIn('site.resources | where: "public", true', index)
+        self.assertIn('site.resources | where: "public", true', resource)
+        self.assertIn('where: "public", true', header)
+
     def test_group_layout_lists_the_groups_version_links(self):
         layout = (ROOT / "_layouts" / "group.html").read_text(encoding="utf-8")
         self.assertIn("page.waiata", layout)
