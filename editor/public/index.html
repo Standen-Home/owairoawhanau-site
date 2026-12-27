@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Rauemi editor</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <header><div><strong>Rauemi</strong><span>Resource editor</span></div><nav><button type="button" data-go="list">Resources</button><button type="button" data-go="review">Review queue</button></nav></header>
+  <main>
+    <section data-screen="list" class="screen active" aria-labelledby="list-title">
+      <h1 id="list-title">Resources</h1>
+      <label>Search resources<input id="search" type="search" autocomplete="off" placeholder="Search by name"></label>
+      <p id="list-state" class="state" aria-live="polite">Loading resources…</p>
+      <div id="resource-list" class="cards"></div>
+    </section>
+
+    <section data-screen="edit" class="screen" aria-labelledby="edit-title">
+      <button class="back" type="button" data-go="list">← Back to resources</button>
+      <h1 id="edit-title">Edit resource</h1>
+      <form id="resource-form">
+        <label>Name<input name="name" required maxlength="200"></label>
+        <label>English title<input name="englishTitle" maxlength="200"></label>
+        <label>Summary<textarea name="summary" rows="4"></textarea></label>
+        <label>Website description<textarea name="websiteDescription" rows="4"></textarea></label>
+        <label>Keywords<input name="keywords" placeholder="Separate with commas"></label>
+        <label>Tags<input name="tags" placeholder="Separate with commas"></label>
+        <label>Website body<textarea name="websiteBodyMarkdown" rows="16" spellcheck="true"></textarea></label>
+        <div class="sticky-actions"><span id="save-state" class="state" aria-live="polite">No unsaved changes</span><button class="secondary" id="submit" type="button">Submit for review</button><button id="save" type="submit">Save changes</button></div>
+      </form>
+    </section>
+
+    <section data-screen="review" class="screen" aria-labelledby="review-title">
+      <h1 id="review-title">Review queue</h1>
+      <p id="review-state" class="state" aria-live="polite">Loading proposals…</p>
+      <div id="review-list" class="cards"></div>
+      <article id="comparison" hidden>
+        <button class="back" type="button" id="close-comparison">← Back to queue</button>
+        <h2 id="comparison-title">Review changes</h2>
+        <div class="comparison-grid"><section><h3>Current website version</h3><pre id="current-version"></pre></section><section><h3>Proposed changes</h3><pre id="proposed-version"></pre></section></div>
+        <label>Review comment<textarea id="review-comment" rows="4" placeholder="Required when requesting changes"></textarea></label>
+        <label id="approval-reason-wrap" hidden>Reason for approving your own change<textarea id="approval-reason" rows="3"></textarea></label>
+        <div class="sticky-actions"><span id="review-action-state" class="state" aria-live="polite"></span><button class="secondary danger" id="request-changes" type="button">Request changes</button><button id="approve" type="button">Approve</button></div>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

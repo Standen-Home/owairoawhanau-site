@@ -1,0 +1,5 @@
+{
+  "editor": ["editor@example.com"],
+  "approver": ["approver@example.com"],
+  "admin": ["admin@example.com"]
+}
