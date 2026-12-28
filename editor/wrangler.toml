@@ -1,6 +1,8 @@
 name = "owairoa-resource-editor"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
+# Keep dashboard-managed runtime settings across Git deployments.
+keep_vars = true
 
 [assets]
 directory = "./public"
