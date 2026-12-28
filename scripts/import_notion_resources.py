@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import html
 import json
 import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -19,10 +22,18 @@ DATABASE_ID = "faeb039e-8c4c-488e-8fcc-f213efc11640"
 NOTION_VERSION = "2026-12-01"
 MAX_RICH_TEXT_CHARS = 1900
 
-PENDING_REVIEW_STATUSES = {"Draft", "Under Review", "Changes Requested"}
+PENDING_REVIEW_STATUSES = {"Draft", "Under Review", "Changes Requested", "Approval in Progress"}
 PUBLISH_REVIEW_STATUS = "Approved"
 UNPUBLISH_REVIEW_STATUS = "Approved for Unpublishing"
 WEBSITE_VISIBILITIES = {"Public", "Unlisted", "Draft"}
+RESOURCE_SCHEMA = {
+    "Name": "title", "English Title": "rich_text", "Summary": "rich_text",
+    "Website Description": "rich_text", "Keywords": "rich_text", "Tags": "multi_select",
+    "Website Body Markdown": "rich_text", "Website Path": "rich_text", "Website Slug": "rich_text",
+    "Website Visibility": "select", "Review Status": "status", "Featured": "checkbox",
+    "Display Order": "number", "Submitted Hash": "rich_text", "Submitted By Email": "email",
+    "Submitted At": "date",
+}
 
 
 def review_action(properties: dict[str, Any]) -> tuple[str, str]:
@@ -76,6 +87,15 @@ def query_rows(token: str) -> list[dict[str, Any]]:
         cursor = response["next_cursor"]
 
 
+def validate_live_schema(token: str) -> None:
+    schema = notion_request(f"data_sources/{DATA_SOURCE_ID}", token)
+    properties = schema.get("properties", {})
+    for name, expected_type in RESOURCE_SCHEMA.items():
+        actual_type = properties.get(name, {}).get("type")
+        if actual_type != expected_type:
+            raise ValueError(f"Resource schema mismatch: {name} must be {expected_type}, got {actual_type or 'missing'}")
+
+
 def property_value(properties: dict[str, Any], name: str) -> Any:
     value = properties.get(name, {})
     kind = value.get("type")
@@ -91,6 +111,39 @@ def property_value(properties: dict[str, Any], name: str) -> Any:
     if kind == "multi_select":
         return [item.get("name", "") for item in value.get(kind, [])]
     return ""
+
+
+def resource_revision(row: dict[str, Any]) -> dict[str, Any]:
+    props = row.get("properties", {})
+    tags = property_value(props, "Tags") or []
+    if isinstance(tags, str):
+        tags = [tags]
+    return {
+        "name": str(property_value(props, "Name") or ""),
+        "englishTitle": str(property_value(props, "English Title") or ""),
+        "summary": str(property_value(props, "Summary") or ""),
+        "websiteDescription": str(property_value(props, "Website Description") or ""),
+        "keywords": str(property_value(props, "Keywords") or ""),
+        "tags": [str(tag) for tag in tags],
+        "websiteBodyMarkdown": str(property_value(props, "Website Body Markdown") or ""),
+        "websitePath": str(property_value(props, "Website Path") or ""),
+        "websiteSlug": str(property_value(props, "Website Slug") or ""),
+        "websiteVisibility": str(property_value(props, "Website Visibility") or ""),
+        "featured": bool(property_value(props, "Featured")),
+        "displayOrder": property_value(props, "Display Order"),
+    }
+
+
+def resource_revision_hash(row: dict[str, Any]) -> str:
+    encoded = json.dumps(resource_revision(row), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def verify_terminal_revision(row: dict[str, Any]) -> None:
+    submitted_hash = str(property_value(row.get("properties", {}), "Submitted Hash") or "").strip()
+    expected_hash = resource_revision_hash(row)
+    if not submitted_hash or submitted_hash != expected_hash:
+        raise ValueError(f"approved Resource revision hash mismatch: {row.get('id') or 'unknown'}")
 
 
 def chunks(value: str) -> list[dict[str, Any]]:
@@ -213,6 +266,18 @@ def safe_resource_path(value: str) -> Path:
     return path
 
 
+def validate_resource_body(body: str) -> str:
+    if re.search(r"<\s*/?\s*[A-Za-z][A-Za-z0-9-]*(?:\s|/?>)", body):
+        raise ValueError("Website Body Markdown contains raw HTML")
+    normalized = html.unescape(body)
+    for _ in range(3):
+        normalized = urllib.parse.unquote(normalized)
+    normalized = re.sub(r"[\s\x00-\x1f\x7f]+", "", normalized)
+    if re.search(r"(?:javascript|data|vbscript):", normalized, re.IGNORECASE):
+        raise ValueError("Website Body Markdown contains an unsafe link scheme")
+    return body
+
+
 def build_markdown(row: dict[str, Any]) -> tuple[Path, str]:
     props = row.get("properties", {})
     title = str(property_value(props, "Name") or "Untitled resource")
@@ -248,15 +313,15 @@ def build_markdown(row: dict[str, Any]) -> tuple[Path, str]:
         f"featured: {'true' if property_value(props, 'Featured') else 'false'}",
         f"website_visibility: {scalar(visibility)}",
         f"public: {'true' if is_public else 'false'}",
-        f"order: {order if order is not None else 999}",
+        f"order: {scalar(order if order is not None else 999)}",
         f"notion_page_id: {scalar(row['id'])}",
         "source_of_truth: notion",
     ]
     if visibility == "Unlisted":
         front_matter.extend(["noindex: true", "sitemap: false"])
     front_matter.append("---")
-    body = str(property_value(props, "Website Body Markdown") or "")
-    return Path("_resources") / filename_path, "\n".join(front_matter) + body
+    body = validate_resource_body(str(property_value(props, "Website Body Markdown") or ""))
+    return Path("_resources") / filename_path, "\n".join(front_matter) + "\n" + body
 
 
 def read_managed_resource_outputs(repo_root: Path) -> dict[str, tuple[Path, str]]:
@@ -293,6 +358,8 @@ def plan_resource_outputs(repo_root: Path, rows: list[dict[str, Any]]) -> dict[P
             raise ValueError(f"duplicate Notion resource page id: {page_id}")
         seen_ids.add(page_id)
         action, visibility = review_action(row.get("properties", {}))
+        if action in {"publish", "unpublish"}:
+            verify_terminal_revision(row)
         decisions.append((row, action, visibility))
 
     by_id = dict(managed)
@@ -349,6 +416,7 @@ def sync_resource_outputs(
 def pull_public(
     repo_root: Path, token: str, dry_run: bool = False
 ) -> tuple[int, list[Path], list[Path]]:
+    validate_live_schema(token)
     outputs = plan_resource_outputs(repo_root, query_rows(token))
     written, removed = sync_resource_outputs(repo_root, outputs, dry_run)
     return len(outputs), written, removed

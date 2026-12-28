@@ -22,15 +22,34 @@ export class NotionClient {
   }
 
   schema() { return this.request(`data_sources/${this.env.NOTION_RESOURCE_DATA_SOURCE_ID}`); }
-  page(id: string) { return this.request(`pages/${encodeURIComponent(id)}`); }
+  private assertResourcePage(page: any): any {
+    const parentId = page?.parent?.data_source_id ?? page?.parent?.database_id;
+    if (parentId !== this.env.NOTION_RESOURCE_DATA_SOURCE_ID) throw new NotionError('page does not belong to configured resource data source');
+    return page;
+  }
+  async page(id: string) { return this.assertResourcePage(await this.request(`pages/${encodeURIComponent(id)}`)); }
   patch(id: string, properties: Record<string, unknown>) {
     return this.request(`pages/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ properties }) });
   }
-  query(payload: Record<string, unknown> = {}) {
-    return this.request(`data_sources/${this.env.NOTION_RESOURCE_DATA_SOURCE_ID}/query`, { method: 'POST', body: JSON.stringify(payload) });
+  async query(payload: Record<string, unknown> = {}) {
+    const result = await this.request(`data_sources/${this.env.NOTION_RESOURCE_DATA_SOURCE_ID}/query`, { method: 'POST', body: JSON.stringify(payload) });
+    for (const page of result?.results ?? []) this.assertResourcePage(page);
+    return result;
   }
   queryLogs(payload: Record<string, unknown> = {}) {
     return this.request(`data_sources/${this.env.NOTION_EDIT_LOG_DATA_SOURCE_ID}/query`, { method: 'POST', body: JSON.stringify(payload) });
+  }
+  async operationCompleted(idempotencyKey: string, actorEmail: string, action: string, resourceId: string): Promise<boolean> {
+    const result = await this.queryLogs({
+      filter: { and: [
+        { property: 'Idempotency Key', rich_text: { equals: idempotencyKey } },
+        { property: 'Actor Email', email: { equals: actorEmail } },
+        { property: 'Action', title: { equals: action } },
+        { property: 'Resource', relation: { contains: resourceId } },
+      ] },
+      page_size: 1,
+    });
+    return Boolean(result?.results?.length);
   }
   log(properties: Record<string, unknown>) {
     return this.request('pages', { method: 'POST', body: JSON.stringify({ parent: { data_source_id: this.env.NOTION_EDIT_LOG_DATA_SOURCE_ID }, properties }) });
@@ -82,10 +101,53 @@ export function reviewStatus(page: any): string {
   return property?.status?.name ?? property?.select?.name ?? '';
 }
 
+export function websiteVisibility(page: any): string {
+  const property = page?.properties?.['Website Visibility'];
+  return property?.select?.name ?? property?.status?.name ?? '';
+}
+
+export function submissionMetadata(page: any): { hash: string; email: string; at: string } {
+  const properties = page?.properties ?? {};
+  return {
+    hash: plain(properties['Submitted Hash'], 'rich_text'),
+    email: String(properties['Submitted By Email']?.email ?? '').trim().toLowerCase(),
+    at: String(properties['Submitted At']?.date?.start ?? ''),
+  };
+}
+
+export function isActuallySubmitted(page: any, currentHash?: string): boolean {
+  const submission = submissionMetadata(page);
+  return reviewStatus(page) === 'Under Review' && Boolean(submission.hash && submission.email && submission.at)
+    && (!currentHash || submission.hash === currentHash);
+}
+
+export function resourceMetadata(page: any): { path: string; slug: string } {
+  const properties = page?.properties ?? {};
+  return {
+    path: plain(properties['Website Path'], 'rich_text'),
+    slug: plain(properties['Website Slug'], 'rich_text'),
+  };
+}
+
+export function publicationRevision(page: any) {
+  const properties = page?.properties ?? {};
+  return {
+    ...managedFields(page),
+    websitePath: plain(properties['Website Path'], 'rich_text'),
+    websiteSlug: plain(properties['Website Slug'], 'rich_text'),
+    websiteVisibility: websiteVisibility(page),
+    featured: Boolean(properties.Featured?.checkbox),
+    displayOrder: properties['Display Order']?.number ?? null,
+  };
+}
+
 export function assertResourceSchema(schema: any): void {
   const expected: Record<string, string> = {
     Name: 'title', 'English Title': 'rich_text', Summary: 'rich_text', 'Website Description': 'rich_text',
     Keywords: 'rich_text', Tags: 'multi_select', 'Website Body Markdown': 'rich_text', 'Review Status': 'status',
+    'Website Visibility': 'select',
+    'Submitted Hash': 'rich_text', 'Submitted By Email': 'email', 'Submitted At': 'date',
+    'Website Path': 'rich_text', 'Website Slug': 'rich_text', Featured: 'checkbox', 'Display Order': 'number',
   };
   for (const [name, type] of Object.entries(expected)) {
     if (schema?.properties?.[name]?.type !== type) throw new Error(`resource schema mismatch: ${name}`);

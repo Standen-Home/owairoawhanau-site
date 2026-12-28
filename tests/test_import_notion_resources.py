@@ -23,6 +23,18 @@ class NotionResourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown Review Status"):
             resources.review_action(props)
 
+    def test_validate_live_schema_fails_closed_on_type_drift(self):
+        schema = {"properties": {name: {"type": kind} for name, kind in resources.RESOURCE_SCHEMA.items()}}
+        original_request = resources.notion_request
+        setattr(resources, "notion_request", lambda *args, **kwargs: schema)
+        try:
+            resources.validate_live_schema("token")
+            schema["properties"]["Display Order"]["type"] = "rich_text"
+            with self.assertRaisesRegex(ValueError, "Display Order must be number"):
+                resources.validate_live_schema("token")
+        finally:
+            setattr(resources, "notion_request", original_request)
+
     def test_missing_website_visibility_is_rejected(self):
         props = {"Review Status": {"type": "status", "status": {"name": "Approved"}}}
         with self.assertRaisesRegex(ValueError, "missing Website Visibility"):
@@ -37,6 +49,7 @@ class NotionResourceTests(unittest.TestCase):
 
         self.assertEqual(resources.review_action(props("Draft", "Draft")), ("freeze", "Draft"))
         self.assertEqual(resources.review_action(props("Under Review", "Public")), ("freeze", "Public"))
+        self.assertEqual(resources.review_action(props("Approval in Progress", "Public")), ("freeze", "Public"))
         self.assertEqual(resources.review_action(props("Approved", "Public")), ("publish", "Public"))
         self.assertEqual(resources.review_action(props("Approved", "Unlisted")), ("publish", "Unlisted"))
         self.assertEqual(resources.review_action(props("Approved for Unpublishing", "Draft")), ("unpublish", "Draft"))
@@ -111,6 +124,47 @@ class NotionResourceTests(unittest.TestCase):
         self.assertIn('notion_page_id: "resource-page-123"', content)
         self.assertIn("## Start\nKia ora", content)
 
+    def test_build_markdown_separates_front_matter_from_body_without_leading_newline(self):
+        row = {
+            "id": "resource-page-front-matter",
+            "properties": {
+                "Name": {"type": "title", "title": [{"plain_text": "Guide"}]},
+                "Website Slug": {"type": "rich_text", "rich_text": [{"plain_text": "guide"}]},
+                "Website Path": {"type": "rich_text", "rich_text": [{"plain_text": "guide.md"}]},
+                "Website Visibility": {"type": "select", "select": {"name": "Public"}},
+                "Website Body Markdown": {"type": "rich_text", "rich_text": [{"plain_text": "# Heading\nBody"}]},
+            },
+        }
+
+        _, content = resources.build_markdown(row)
+
+        self.assertIn("\n---\n# Heading\nBody", content)
+        metadata, body = resources.split_front_matter(content)
+        self.assertEqual(metadata["notion_page_id"], "resource-page-front-matter")
+        self.assertEqual(body, "\n# Heading\nBody")
+
+    def test_build_markdown_rejects_raw_html_and_unsafe_link_schemes(self):
+        def row(body):
+            return {
+                "id": "unsafe-body",
+                "properties": {
+                    "Name": {"type": "title", "title": [{"plain_text": "Unsafe"}]},
+                    "Website Slug": {"type": "rich_text", "rich_text": [{"plain_text": "unsafe"}]},
+                    "Website Path": {"type": "rich_text", "rich_text": [{"plain_text": "unsafe.md"}]},
+                    "Website Visibility": {"type": "select", "select": {"name": "Public"}},
+                    "Website Body Markdown": {"type": "rich_text", "rich_text": [{"plain_text": body}]},
+                },
+            }
+
+        with self.assertRaisesRegex(ValueError, "raw HTML"):
+            resources.build_markdown(row("<script>alert(1)</script>"))
+        with self.assertRaisesRegex(ValueError, "unsafe link"):
+            resources.build_markdown(row("[click](javascript:alert(1))"))
+        with self.assertRaisesRegex(ValueError, "unsafe link"):
+            resources.build_markdown(row("[click][x]\n\n[x]: javascript:alert(1)"))
+        with self.assertRaisesRegex(ValueError, "unsafe link"):
+            resources.build_markdown(row("[click][x]\n\n[x]: java&#x73;cript:alert(1)"))
+
     def test_build_markdown_rejects_unsafe_website_path(self):
         row = {
             "id": "unsafe",
@@ -145,13 +199,22 @@ class NotionResourceTests(unittest.TestCase):
                 return {"type": kind, kind: [{"plain_text": value}] if value else []}
             if kind in {"select", "status"}:
                 return {"type": kind, kind: {"name": value} if value else None}
+            if kind == "multi_select":
+                return {"type": kind, kind: [{"name": item} for item in value]}
             return {"type": kind, kind: value}
 
         def row(row_id, review, visibility, path, name="Resource"):
-            return {
+            result = {
                 "id": row_id,
                 "properties": {
                     "Name": prop("title", name),
+                    "English Title": prop("rich_text", ""),
+                    "Summary": prop("rich_text", "Summary"),
+                    "Website Description": prop("rich_text", "Description"),
+                    "Keywords": prop("rich_text", "keywords"),
+                    "Tags": prop("multi_select", ["info"]),
+                    "Featured": prop("checkbox", False),
+                    "Display Order": prop("number", 1),
                     "Review Status": prop("status", review),
                     "Website Visibility": prop("select", visibility),
                     "Website Slug": prop("rich_text", "resource"),
@@ -159,6 +222,9 @@ class NotionResourceTests(unittest.TestCase):
                     "Website Body Markdown": prop("rich_text", "New body"),
                 },
             }
+            if review in {"Approved", "Approved for Unpublishing"}:
+                result["properties"]["Submitted Hash"] = prop("rich_text", resources.resource_revision_hash(result))
+            return result
 
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -180,11 +246,14 @@ class NotionResourceTests(unittest.TestCase):
                 row("remove-me", "Approved for Unpublishing", "Draft", "remove.md"),
             ]
             original_query = resources.query_rows
+            original_schema = resources.validate_live_schema
             resources.query_rows = lambda token: rows
+            resources.validate_live_schema = lambda token: None
             try:
                 count, written, removed = resources.pull_public(root, "token")
             finally:
                 resources.query_rows = original_query
+                resources.validate_live_schema = original_schema
 
             self.assertEqual(count, 4)
             self.assertEqual(
@@ -207,6 +276,11 @@ class NotionResourceTests(unittest.TestCase):
             self.assertIn("public: false", private)
             self.assertIn("noindex: true", private)
             self.assertIn("sitemap: false", private)
+
+            tampered = row("tampered-id", review="Approved", visibility="Public", path="tampered.md")
+            tampered["properties"]["Website Slug"] = prop("rich_text", "changed-after-approval")
+            with self.assertRaisesRegex(ValueError, "revision hash mismatch"):
+                resources.plan_resource_outputs(root, [tampered])
 
     def test_build_markdown_falls_back_to_summary_for_search_description(self):
         row = {

@@ -1,10 +1,16 @@
 name: Import Notion Waiata
+run-name: "Import Notion Waiata${{ inputs.publication_trace_id && format(' · {0}', inputs.publication_trace_id) || '' }}"
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 on:
   workflow_dispatch:
+    inputs:
+      publication_trace_id:
+        description: "Trace ID from the Resource editor"
+        required: false
+        type: string
   schedule:
     - cron: "30 16 * * *"
 
@@ -13,7 +19,7 @@ permissions:
   actions: write
 
 concurrency:
-  group: "notion-waiata-import"
+  group: "notion-publishing-main"
   cancel-in-progress: false
 
 jobs:
@@ -21,10 +27,17 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NOTION_API_KEY: ${{ secrets.NOTION_API_KEY }}
+      PUBLICATION_TRACE_ID: ${{ inputs.publication_trace_id }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
 
       - name: Stop if Notion secret is not configured
         if: env.NOTION_API_KEY == ''
@@ -34,6 +47,15 @@ jobs:
       - name: Pull public waiata from Notion
         if: env.NOTION_API_KEY != ''
         run: python3 scripts/import_notion_waiata.py --pull
+
+      - name: Validate generated site before commit
+        if: env.NOTION_API_KEY != ''
+        env:
+          JEKYLL_ENV: production
+        run: |
+          python3 -m unittest discover -s tests -p 'test_*.py'
+          bundle exec jekyll build --trace
+          python3 scripts/audit_seo_output.py _site
 
       - name: Commit generated waiata and group pages
         if: env.NOTION_API_KEY != ''
@@ -45,6 +67,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add _waiata _groups
-          git commit -m "chore: import waiata from Notion"
+          TRACE_SUFFIX=""
+          if [ -n "$PUBLICATION_TRACE_ID" ]; then TRACE_SUFFIX=" [trace: $PUBLICATION_TRACE_ID]"; fi
+          git commit -m "chore: import waiata from Notion$TRACE_SUFFIX"
           git push
           GH_TOKEN="${{ github.token }}" gh workflow run deploy.yml --ref main

@@ -1,7 +1,7 @@
 import { fetchTeamJwks, resolveRole, verifyAccessJwt, type Role } from './auth';
-import { managedFields, NotionClient, reviewStatus } from './notion';
+import { isActuallySubmitted, managedFields, NotionClient, publicationRevision, resourceMetadata, reviewStatus, submissionMetadata } from './notion';
 import type { Actor, Env } from './types';
-import { approveResource, approveUnpublish, requestChanges, saveResource, submitResource } from './workflows';
+import { approveResource, approveUnpublish, hashFields, publishResource, requestChanges, saveResource, submitResource } from './workflows';
 
 const MAX_BODY = 64 * 1024;
 const SECURITY_HEADERS: Record<string, string> = {
@@ -58,9 +58,58 @@ async function readJson(request: Request): Promise<any> {
   try { return JSON.parse(text); } catch { throw new HttpError(400, 'invalid JSON'); }
 }
 
-function resourceView(page: any) {
+async function resourceView(page: any) {
   const fields = managedFields(page);
-  return { id: page.id, name: fields.name, englishTitle: fields.englishTitle, summary: fields.summary, tags: fields.tags, reviewStatus: reviewStatus(page) };
+  const hash = await hashFields(publicationRevision(page));
+  return { id: page.id, name: fields.name, englishTitle: fields.englishTitle, summary: fields.summary, tags: fields.tags, reviewStatus: reviewStatus(page), submitted: isActuallySubmitted(page, hash) };
+}
+
+function yamlScalar(front: string, key: string): string {
+  const match = front.match(new RegExp(`^${key}:\\s*(.*)$`, 'm'));
+  if (!match) return '';
+  const value = match[1].trim();
+  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    try { return JSON.parse(value); } catch { return value.slice(1, -1); }
+  }
+  return value === 'null' ? '' : value;
+}
+
+function yamlList(front: string, key: string): string[] {
+  const value = yamlScalar(front, key);
+  if (!value) {
+    const block = front.match(new RegExp(`^${key}:\\s*\\n((?:\\s+-\\s+.*(?:\\n|$))+)`, 'm'));
+    if (block) return block[1].split(/\r?\n/).map(line => line.replace(/^\s*-\s+/, '').trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
+  }
+  if (!value.startsWith('[') || !value.endsWith(']')) return value ? [value] : [];
+  try { return JSON.parse(value.replace(/'/g, '"')); } catch { return value.slice(1, -1).split(',').map(item => item.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean); }
+}
+
+function parseApprovedResource(markdown: string) {
+  const match = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  if (!match) throw new Error('approved Resource file has invalid front matter');
+  const front = match[1];
+  return {
+    name: yamlScalar(front, 'title'), englishTitle: yamlScalar(front, 'title_en'), summary: yamlScalar(front, 'summary'),
+    websiteDescription: yamlScalar(front, 'seo_description'), keywords: yamlScalar(front, 'keywords'),
+    tags: yamlList(front, 'tags'), websiteBodyMarkdown: match[2], websitePath: '', websiteSlug: yamlScalar(front, 'slug'),
+    websiteVisibility: yamlScalar(front, 'website_visibility'), featured: yamlScalar(front, 'featured') === 'true',
+    displayOrder: Number.isFinite(Number(yamlScalar(front, 'order'))) ? Number(yamlScalar(front, 'order')) : null,
+  };
+}
+
+async function approvedSnapshot(page: any, env: Env, fetcher: typeof fetch) {
+  const path = resourceMetadata(page).path;
+  if (!path) return null;
+  if (path.startsWith('/') || path.includes('..') || path.includes('\\') || !/^[A-Za-z0-9._/-]+\.md$/.test(path)) throw new Error('unsafe Website Path');
+  if (!env.GITHUB_OWNER || !env.GITHUB_REPO) {
+    if (env.ENVIRONMENT === 'production') throw new Error('approved comparison is not configured');
+    return null;
+  }
+  const url = `https://api.github.com/repos/${env.GITHUB_OWNER}/${env.GITHUB_REPO}/contents/_resources/${path.split('/').map(encodeURIComponent).join('/')}?ref=main`;
+  const response = await fetcher(url, { headers: { Accept: 'application/vnd.github.raw+json', 'User-Agent': 'owairoa-resource-editor', ...(env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}) } });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`approved comparison failed (${response.status})`);
+  return parseApprovedResource(await response.text());
 }
 
 function roleAtLeast(role: Role, minimum: 'approver'): boolean { return role === 'approver' || role === 'admin'; }
@@ -109,30 +158,44 @@ export function createApp(dependencies: Dependencies = {}): App {
       const query = url.searchParams.get('q')?.trim();
       const payload = query ? { filter: { property: 'Name', title: { contains: query } } } : {};
       const result = await notion.query(payload);
-      return json({ resources: (result.results ?? []).map(resourceView), hasMore: Boolean(result.has_more), nextCursor: result.next_cursor ?? null, actor });
+      return json({ resources: await Promise.all((result.results ?? []).map(resourceView)), hasMore: Boolean(result.has_more), nextCursor: result.next_cursor ?? null, actor });
     }
 
     const detail = url.pathname.match(/^\/api\/resources\/([^/]+)$/);
     if (request.method === 'GET' && detail) {
       const page = await notion.page(decodeURIComponent(detail[1]));
-      return json({ id: page.id, fields: managedFields(page), reviewStatus: reviewStatus(page), publicUrl: `${env.PUBLIC_SITE_BASE_URL.replace(/\/$/, '')}/resources/` });
+      const proposed = managedFields(page);
+      const approved = await approvedSnapshot(page, env, fetcher);
+      const proposedRevision = publicationRevision(page);
+      if (approved) approved.websitePath = resourceMetadata(page).path;
+      const changedFields = approved ? Object.keys(proposedRevision).filter(key => JSON.stringify(proposedRevision[key as keyof typeof proposedRevision]) !== JSON.stringify(approved[key as keyof typeof approved])) : Object.keys(proposedRevision);
+      const hash = await hashFields(proposedRevision);
+      const slug = resourceMetadata(page).slug;
+      return json({ id: page.id, fields: proposed, proposed: proposedRevision, approved, changedFields, hash, reviewStatus: reviewStatus(page), submitted: isActuallySubmitted(page, hash), submission: submissionMetadata(page), publicUrl: `${env.PUBLIC_SITE_BASE_URL.replace(/\/$/, '')}/resources/${encodeURIComponent(slug)}/` });
     }
 
     if (!['PATCH', 'POST'].includes(request.method)) return error('not found', 404);
     requireWriteGuards(request, env);
     const body = await readJson(request);
-    const idempotency = `${actor.email}:${request.method}:${url.pathname}:${request.headers.get('Idempotency-Key')}`;
+    const protectedAction = url.pathname.match(/^\/api\/resources\/[^/]+\/(request-changes|approve|approve-unpublish|publish)$/);
+    if (protectedAction && !roleAtLeast(actor.role, 'approver')) throw new HttpError(403, 'approver role required');
+    const idempotencyKey = request.headers.get('Idempotency-Key')!.trim();
+    const requestId = crypto.randomUUID();
+    const idempotency = `${actor.email}:${request.method}:${url.pathname}:${idempotencyKey}`;
+    const save = url.pathname.match(/^\/api\/resources\/([^/]+)$/);
+    const action = url.pathname.match(/^\/api\/resources\/([^/]+)\/(submit|request-changes|approve|approve-unpublish|publish)$/);
+    if (!(request.method === 'PATCH' && save) && !action) return error('not found', 404);
+    const resourceId = decodeURIComponent((save ?? action)![1]);
+    const completedAction = save ? 'saved' : ({ submit: 'submitted', 'request-changes': 'changes requested', approve: 'approved', 'approve-unpublish': 'unpublish approved', publish: 'published' } as const)[action![2] as 'submit' | 'request-changes' | 'approve' | 'approve-unpublish' | 'publish'];
     return performWrite(idempotency, async () => {
-      const save = url.pathname.match(/^\/api\/resources\/([^/]+)$/);
-      if (request.method === 'PATCH' && save) return json(await saveResource({ id: decodeURIComponent(save[1]), fields: body.fields, actor, env, fetcher }));
-      const action = url.pathname.match(/^\/api\/resources\/([^/]+)\/(submit|request-changes|approve|approve-unpublish)$/);
-      if (!action) return error('not found', 404);
-      const id = decodeURIComponent(action[1]);
-      if (action[2] === 'submit') return json(await submitResource({ id, expectedHash: body.expectedHash, actor, env, fetcher }));
-      if (!roleAtLeast(actor.role, 'approver')) throw new HttpError(403, 'approver role required');
-      if (action[2] === 'request-changes') return json(await requestChanges({ id, comment: body.comment ?? '', actor, env, fetcher }));
-      if (action[2] === 'approve') return json(await approveResource({ id, expectedHash: body.expectedHash, reason: body.reason ?? '', actor, env, fetcher }));
-      return json(await approveUnpublish({ id, reason: body.reason ?? '', actor, env, fetcher }));
+      if (await notion.operationCompleted(idempotencyKey, actor.email, completedAction, resourceId)) return json({ replayed: true, refreshRequired: true });
+      if (request.method === 'PATCH' && save) return json(await saveResource({ id: resourceId, fields: body.fields, actor, env, fetcher, idempotencyKey, requestId }));
+      const id = resourceId;
+      if (action![2] === 'submit') return json(await submitResource({ id, expectedHash: body.expectedHash, actor, env, fetcher, idempotencyKey, requestId }));
+      if (action![2] === 'request-changes') return json(await requestChanges({ id, expectedHash: body.expectedHash, comment: body.comment ?? '', actor, env, fetcher, idempotencyKey, requestId }));
+      if (action![2] === 'approve') return json(await approveResource({ id, expectedHash: body.expectedHash, reason: body.reason ?? '', actor, env, fetcher, idempotencyKey, requestId }));
+      if (action![2] === 'approve-unpublish') return json(await approveUnpublish({ id, expectedHash: body.expectedHash, reason: body.reason ?? '', actor, env, fetcher, idempotencyKey, requestId }));
+      return json(await publishResource({ id, actor, env, fetcher, idempotencyKey, requestId }));
     });
   }
 

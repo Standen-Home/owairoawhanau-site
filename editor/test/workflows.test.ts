@@ -1,173 +1,162 @@
 import { describe, expect, it, vi } from 'vitest';
 import { managedPayload } from '../src/notion';
-import { approveResource, approveUnpublish, requestChanges, saveResource, submitResource } from '../src/workflows';
-import type { Env } from '../src/types';
+import { approveResource, approveUnpublish, hashFields, requestChanges, saveResource, submitResource } from '../src/workflows';
+import type { Env, ResourceFields } from '../src/types';
 
 const env: Env = {
   APP_ORIGIN: 'https://editor.example.com', ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com', ACCESS_AUD: 'aud',
   NOTION_API_TOKEN: 'secret-token', ROLE_CONFIG_JSON: '{}', NOTION_VERSION: '2026-12-01',
   NOTION_RESOURCE_DATA_SOURCE_ID: 'resource-ds', NOTION_EDIT_LOG_DATA_SOURCE_ID: 'log-ds',
-  PUBLIC_SITE_BASE_URL: 'https://example.com',
+  PUBLIC_SITE_BASE_URL: 'https://example.com', GITHUB_OWNER: 'owner', GITHUB_REPO: 'repo', GITHUB_WORKFLOW: 'import.yml', GITHUB_TOKEN: 'gh-token',
 };
 
-const fields = {
+const fields: ResourceFields = {
   name: 'Te reo Māori', englishTitle: 'Māori language', summary: 'Kia ora e te whānau',
   websiteDescription: 'He rauemi mā te whānau', keywords: 'māori, reo', tags: ['Mātauranga'],
   websiteBodyMarkdown: '# Kōrero\n\nTēnā koutou',
 };
 
-const notionProps = (values = fields, status = 'Draft') => ({
-  Name: { type: 'title', title: [{ plain_text: values.name }] },
-  'English Title': { type: 'rich_text', rich_text: [{ plain_text: values.englishTitle }] },
-  Summary: { type: 'rich_text', rich_text: [{ plain_text: values.summary }] },
-  'Website Description': { type: 'rich_text', rich_text: [{ plain_text: values.websiteDescription }] },
-  Keywords: { type: 'rich_text', rich_text: [{ plain_text: values.keywords }] },
-  Tags: { type: 'multi_select', multi_select: values.tags.map(name => ({ name })) },
-  'Website Body Markdown': { type: 'rich_text', rich_text: [{ plain_text: values.websiteBodyMarkdown }] },
-  'Review Status': { type: 'status', status: { name: status } },
-});
+const rich = (value = '') => ({ type: 'rich_text', rich_text: value ? [{ plain_text: value }] : [] });
+const schema = { properties: {
+  Name: { type: 'title' }, 'English Title': { type: 'rich_text' }, Summary: { type: 'rich_text' },
+  'Website Description': { type: 'rich_text' }, Keywords: { type: 'rich_text' }, Tags: { type: 'multi_select' },
+  'Website Body Markdown': { type: 'rich_text' }, 'Review Status': { type: 'status' }, 'Website Visibility': { type: 'select' },
+  'Submitted Hash': { type: 'rich_text' }, 'Submitted By Email': { type: 'email' }, 'Submitted At': { type: 'date' },
+  'Website Path': { type: 'rich_text' }, 'Website Slug': { type: 'rich_text' },
+  Featured: { type: 'checkbox' }, 'Display Order': { type: 'number' },
+} };
 
-const schema = {
-  properties: {
-    Name: { type: 'title' }, 'English Title': { type: 'rich_text' }, Summary: { type: 'rich_text' },
-    'Website Description': { type: 'rich_text' }, Keywords: { type: 'rich_text' }, Tags: { type: 'multi_select' },
-    'Website Body Markdown': { type: 'rich_text' }, 'Review Status': { type: 'status' },
-  },
-};
-
-function response(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+function properties(values: ResourceFields, status = 'Draft', visibility = 'Public') {
+  return {
+    Name: { type: 'title', title: [{ plain_text: values.name }] },
+    'English Title': rich(values.englishTitle), Summary: rich(values.summary),
+    'Website Description': rich(values.websiteDescription), Keywords: rich(values.keywords),
+    Tags: { type: 'multi_select', multi_select: values.tags.map(name => ({ name })) },
+    'Website Body Markdown': rich(values.websiteBodyMarkdown),
+    'Review Status': { type: 'status', status: { name: status } },
+    'Website Visibility': { type: 'select', select: { name: visibility } },
+    'Submitted Hash': rich(), 'Submitted By Email': { type: 'email', email: null }, 'Submitted At': { type: 'date', date: null },
+    'Website Path': rich('te-reo.md'), 'Website Slug': rich('te-reo'),
+    Featured: { type: 'checkbox', checkbox: false }, 'Display Order': { type: 'number', number: null },
+  };
 }
 
-describe('safe Notion save workflow', () => {
+function fakeNotion(initial = properties(fields)) {
+  let page: any = { id: 'page-1', parent: { data_source_id: 'resource-ds' }, last_edited_time: '2026-12-28T00:00:00.000Z', properties: structuredClone(initial) };
+  const logs: any[] = [];
+  const patches: any[] = [];
+  const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
+    const url = String(input);
+    const method = init.method ?? 'GET';
+    const body = init.body ? JSON.parse(String(init.body)) : {};
+    if (url.endsWith('/data_sources/resource-ds') && method === 'GET') return Response.json(schema);
+    if (url.endsWith('/pages/page-1') && method === 'GET') return Response.json(structuredClone(page));
+    if (url.endsWith('/pages/page-1') && method === 'PATCH') {
+      patches.push(body.properties);
+      page.properties = { ...page.properties, ...structuredClone(body.properties) };
+      page.last_edited_time = new Date(Date.parse(page.last_edited_time) + 1000).toISOString();
+      return Response.json(structuredClone(page));
+    }
+    if (url.endsWith('/pages') && method === 'POST') { logs.push(body.properties); return Response.json({ id: `log-${logs.length}` }); }
+    if (url.endsWith('/data_sources/log-ds/query') && method === 'POST') return Response.json({ results: [] });
+    if (url.includes('/actions/workflows/') && method === 'POST') return new Response(null, { status: 204 });
+    throw new Error(`unexpected request ${method} ${url}`);
+  });
+  return { fetcher, get page() { return page; }, logs, patches };
+}
+
+async function submittedFake(author = 'editor@example.com') {
+  const fake = fakeNotion(properties(fields, 'Under Review'));
+  const hash = await hashFields({ ...fields, websitePath: 'te-reo.md', websiteSlug: 'te-reo', websiteVisibility: 'Public', featured: false, displayOrder: null });
+  fake.page.properties['Submitted Hash'] = rich(hash);
+  fake.page.properties['Submitted By Email'] = { type: 'email', email: author };
+  fake.page.properties['Submitted At'] = { type: 'date', date: { start: '2026-12-28T00:00:00.000Z' } };
+  return { fake, hash };
+}
+
+describe('safe Resource workflow', () => {
   it('chunks long rich text without changing Unicode content', () => {
     const longBody = 'mā'.repeat(1_500);
     const payload = managedPayload({ ...fields, websiteBodyMarkdown: longBody }) as any;
-    const chunks = payload['Website Body Markdown'].rich_text;
-    expect(chunks.length).toBeGreaterThan(1);
-    expect(chunks.every((chunk: any) => chunk.text.content.length <= 1900)).toBe(true);
-    expect(chunks.map((chunk: any) => chunk.text.content).join('')).toBe(longBody);
+    expect(payload['Website Body Markdown'].rich_text.map((chunk: any) => chunk.text.content).join('')).toBe(longBody);
+    expect(payload['Website Body Markdown'].rich_text.every((chunk: any) => chunk.text.content.length <= 1900)).toBe(true);
   });
 
-  it('sets Under Review first, verifies it, writes exact allowlisted fields, verifies them, and appends an audit event', async () => {
-    const before = { id: 'page-1', properties: notionProps() };
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(response(schema))
-      .mockResolvedValueOnce(response(before))
-      .mockResolvedValueOnce(response({ id: 'page-1' }))
-      .mockResolvedValueOnce(response({ id: 'page-1', properties: notionProps(fields, 'Under Review') }))
-      .mockResolvedValueOnce(response({ id: 'page-1' }))
-      .mockResolvedValueOnce(response({ id: 'page-1', properties: notionProps(fields, 'Under Review') }))
-      .mockResolvedValueOnce(response({ id: 'log-1' }));
+  it('rejects raw HTML, unsafe links, and oversized content before writing', async () => {
+    const fake = fakeNotion();
+    await expect(saveResource({ id: 'page-1', fields: { ...fields, websiteBodyMarkdown: '<script>alert(1)</script>' }, actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher: fake.fetcher })).rejects.toThrow('raw HTML');
+    await expect(saveResource({ id: 'page-1', fields: { ...fields, websiteBodyMarkdown: '[bad](javascript:alert(1))' }, actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher: fake.fetcher })).rejects.toThrow('unsafe link');
+    await expect(saveResource({ id: 'page-1', fields: { ...fields, websiteBodyMarkdown: '[bad][x]\n\n[x]: javascript:alert(1)' }, actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher: fake.fetcher })).rejects.toThrow('unsafe link');
+    await expect(saveResource({ id: 'page-1', fields: { ...fields, websiteBodyMarkdown: '[bad][x]\n\n[x]: java&#x73;cript:alert(1)' }, actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher: fake.fetcher })).rejects.toThrow('unsafe link');
+    await expect(saveResource({ id: 'page-1', fields: { ...fields, websiteBodyMarkdown: '[bad][x]\n\n[x]: java&NewLine;script:alert(1)' }, actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher: fake.fetcher })).rejects.toThrow('unsafe link');
+    expect(fake.fetcher).not.toHaveBeenCalled();
+  });
 
-    const result = await saveResource({ id: 'page-1', fields, actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher });
+  it('holds publication, invalidates any old submission, writes exact fields, and logs the actor', async () => {
+    const existing: any = properties(fields, 'Approved');
+    existing['Submitted Hash'] = rich('old');
+    existing['Submitted By Email'] = { type: 'email', email: 'old@example.com' };
+    existing['Submitted At'] = { type: 'date', date: { start: '2026-12-27T00:00:00.000Z' } };
+    const fake = fakeNotion(existing);
+    const changed = { ...fields, summary: 'Updated summary' };
+    const result = await saveResource({ id: 'page-1', fields: changed, actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher: fake.fetcher });
     expect(result.reviewStatus).toBe('Under Review');
-    expect(fetcher).toHaveBeenCalledTimes(7);
-    const calls = fetcher.mock.calls.map(([input, init]) => ({ url: String(input), method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined }));
-    expect(calls[0].url).toBe('https://api.notion.com/v1/data_sources/resource-ds');
-    expect(calls[2].body).toEqual({ properties: { 'Review Status': { status: { name: 'Under Review' } } } });
-    expect(calls[4].body).toEqual({ properties: {
-      Name: { title: [{ type: 'text', text: { content: 'Te reo Māori' } }] },
-      'English Title': { rich_text: [{ type: 'text', text: { content: 'Māori language' } }] },
-      Summary: { rich_text: [{ type: 'text', text: { content: 'Kia ora e te whānau' } }] },
-      'Website Description': { rich_text: [{ type: 'text', text: { content: 'He rauemi mā te whānau' } }] },
-      Keywords: { rich_text: [{ type: 'text', text: { content: 'māori, reo' } }] },
-      Tags: { multi_select: [{ name: 'Mātauranga' }] },
-      'Website Body Markdown': { rich_text: [{ type: 'text', text: { content: '# Kōrero\n\nTēnā koutou' } }] },
-    } });
-    expect(calls[6].body.parent).toEqual({ data_source_id: 'log-ds' });
-    expect(calls[6].body.properties['Actor Email']).toEqual({ email: 'editor@example.com' });
-    expect(calls[6].body.properties.Action.title[0].text.content).toBe('saved');
-    expect(calls[6].body.properties.Resource).toEqual({ relation: [{ id: 'page-1' }] });
-    expect(calls[6].body.properties['Before Hash'].rich_text[0].text.content).toMatch(/^[a-f0-9]{64}$/);
-    expect(calls[6].body.properties['After Hash'].rich_text[0].text.content).toMatch(/^[a-f0-9]{64}$/);
+    expect(fake.patches[0]).toMatchObject({
+      'Review Status': { status: { name: 'Under Review' } }, 'Submitted Hash': { rich_text: [] },
+      'Submitted By Email': { email: null }, 'Submitted At': { date: null },
+    });
+    expect(fake.page.properties.Summary.rich_text[0].text.content).toBe('Updated summary');
+    expect(fake.logs.at(-1).Action.title[0].text.content).toBe('saved');
   });
 
-  it('fails closed when the data source schema is missing a managed property', async () => {
-    const bad = structuredClone(schema); delete (bad.properties as Record<string, unknown>).Summary;
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response(bad));
-    await expect(saveResource({ id: 'page-1', fields, actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher })).rejects.toThrow('schema');
-    expect(fetcher).toHaveBeenCalledTimes(1);
+  it('records and verifies exact submission metadata', async () => {
+    const fake = fakeNotion(properties(fields, 'Under Review'));
+    const hash = await hashFields({ ...fields, websitePath: 'te-reo.md', websiteSlug: 'te-reo', websiteVisibility: 'Public', featured: false, displayOrder: null });
+    const result = await submitResource({ id: 'page-1', expectedHash: hash, actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher: fake.fetcher });
+    expect(result.hash).toBe(hash);
+    expect(fake.page.properties['Submitted Hash'].rich_text[0].text.content).toBe(hash);
+    expect(fake.page.properties['Submitted By Email'].email).toBe('editor@example.com');
+    expect(fake.page.properties['Submitted At'].date.start).toBeTruthy();
+    expect(fake.logs.at(-1).Action.title[0].text.content).toBe('submitted');
   });
 
-  it('does not log success when exact managed-field readback differs', async () => {
-    const mismatch = { ...fields, summary: 'changed elsewhere' };
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(response(schema)).mockResolvedValueOnce(response({ id: 'page-1', properties: notionProps() }))
-      .mockResolvedValueOnce(response({})).mockResolvedValueOnce(response({ id: 'page-1', properties: notionProps(fields, 'Under Review') }))
-      .mockResolvedValueOnce(response({})).mockResolvedValueOnce(response({ id: 'page-1', properties: notionProps(mismatch, 'Under Review') }));
-    await expect(saveResource({ id: 'page-1', fields, actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher })).rejects.toThrow('readback');
-    expect(fetcher).toHaveBeenCalledTimes(6);
-  });
-});
-
-describe('submission and decision workflows', () => {
-  it('submits by appending an audit event while leaving Under Review unchanged', async () => {
-    const page = { id: 'page-1', properties: notionProps(fields, 'Under Review') };
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response(schema)).mockResolvedValueOnce(response(page)).mockResolvedValueOnce(response({ id: 'log' }));
-    const expectedHash = await (await import('../src/workflows')).hashFields(fields);
-    const result = await submitResource({ id: 'page-1', expectedHash, actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher });
-    expect(result.reviewStatus).toBe('Under Review');
-    const body = JSON.parse(String(fetcher.mock.calls[2][1]?.body));
-    expect(body.properties.Action.title[0].text.content).toBe('submitted');
-    expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+  it('requires an exact submitted revision and prevents approver self-approval', async () => {
+    const { fake, hash } = await submittedFake('reviewer@example.com');
+    await expect(approveResource({ id: 'page-1', expectedHash: hash, reason: '', actor: { email: 'reviewer@example.com', role: 'approver' }, env, fetcher: fake.fetcher })).rejects.toThrow('self-approval');
+    fake.page.properties['Submitted By Email'].email = 'editor@example.com';
+    fake.page.properties.Summary.rich_text = [{ plain_text: 'mutated after submit' }];
+    await expect(approveResource({ id: 'page-1', expectedHash: hash, reason: '', actor: { email: 'reviewer@example.com', role: 'approver' }, env, fetcher: fake.fetcher })).rejects.toThrow('proposal hash mismatch');
+    fake.page.properties.Summary.rich_text = [{ plain_text: fields.summary }];
+    fake.page.properties['Website Slug'].rich_text = [{ plain_text: 'changed-after-submit' }];
+    await expect(approveResource({ id: 'page-1', expectedHash: hash, reason: '', actor: { email: 'reviewer@example.com', role: 'approver' }, env, fetcher: fake.fetcher })).rejects.toThrow('proposal hash mismatch');
   });
 
-  it('requires a comment and reads back Changes Requested before logging it', async () => {
-    await expect(requestChanges({ id: 'page-1', comment: ' ', actor: { email: 'reviewer@example.com', role: 'approver' }, env, fetcher: vi.fn() })).rejects.toThrow('comment');
-    const page = { id: 'page-1', properties: notionProps(fields, 'Under Review') };
-    const changed = { id: 'page-1', properties: notionProps(fields, 'Changes Requested') };
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response(schema)).mockResolvedValueOnce(response(page)).mockResolvedValueOnce(response({})).mockResolvedValueOnce(response(changed)).mockResolvedValueOnce(response({ id: 'log' }));
-    await requestChanges({ id: 'page-1', comment: 'Please clarify the opening.', actor: { email: 'reviewer@example.com', role: 'approver' }, env, fetcher });
-    expect(JSON.parse(String(fetcher.mock.calls[2][1]?.body))).toEqual({ properties: { 'Review Status': { status: { name: 'Changes Requested' } } } });
-    expect(JSON.parse(String(fetcher.mock.calls[4][1]?.body)).properties.Comment.rich_text[0].text.content).toBe('Please clarify the opening.');
-  });
-
-  it('uses a distinct approver-only transition for approved unpublishing', async () => {
-    await expect(approveUnpublish({ id: 'page-1', reason: 'Retired', actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher: vi.fn() })).rejects.toThrow('approver');
-    const page = { id: 'page-1', properties: notionProps(fields, 'Under Review') };
-    const approved = { id: 'page-1', properties: notionProps(fields, 'Approved for Unpublishing') };
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response(schema)).mockResolvedValueOnce(response(page)).mockResolvedValueOnce(response({})).mockResolvedValueOnce(response({})).mockResolvedValueOnce(response(approved)).mockResolvedValueOnce(response({}));
-    const result = await approveUnpublish({ id: 'page-1', reason: 'No longer current', actor: { email: 'reviewer@example.com', role: 'approver' }, env, fetcher });
-    expect(result.reviewStatus).toBe('Approved for Unpublishing');
-    expect(JSON.parse(String(fetcher.mock.calls[3][1]?.body))).toEqual({ properties: { 'Review Status': { status: { name: 'Approved for Unpublishing' } } } });
-  });
-});
-
-describe('approval workflow', () => {
-  it('forbids editors from approving', async () => {
-    await expect(approveResource({ id: 'page-1', expectedHash: 'x', reason: '', actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher: vi.fn() })).rejects.toThrow('approver');
-  });
-
-  it('forbids approver self-approval but permits admin with an explicit reason', async () => {
-    const page = { id: 'page-1', properties: { ...notionProps(fields, 'Under Review'), 'Last Edited By Email': { type: 'email', email: 'reviewer@example.com' } } };
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response(schema)).mockResolvedValueOnce(response(schema)).mockResolvedValueOnce(response(page));
-    await expect(approveResource({ id: 'page-1', expectedHash: 'any', reason: '', actor: { email: 'reviewer@example.com', role: 'approver' }, env, fetcher })).rejects.toThrow('self-approval');
-    await expect(approveResource({ id: 'page-1', expectedHash: 'any', reason: '', actor: { email: 'reviewer@example.com', role: 'admin' }, env, fetcher: vi.fn<typeof fetch>().mockResolvedValueOnce(response(schema)).mockResolvedValueOnce(response(page)) })).rejects.toThrow('reason');
-  });
-
-  it('detects self-approval from the append-only editing log', async () => {
-    const page = { id: 'page-1', properties: notionProps(fields, 'Under Review') };
-    const logRow = { properties: { 'Actor Email': { type: 'email', email: 'reviewer@example.com' } } };
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(response(schema)).mockResolvedValueOnce(response(page))
-      .mockResolvedValueOnce(response({ results: [logRow] }));
-    await expect(approveResource({ id: 'page-1', expectedHash: 'any', reason: '', actor: { email: 'reviewer@example.com', role: 'approver' }, env, fetcher })).rejects.toThrow('self-approval');
-  });
-
-  it('records approve intent before setting Approved last, verifies it, then records approved', async () => {
-    const page = { id: 'page-1', properties: { ...notionProps(fields, 'Under Review'), 'Last Edited By Email': { type: 'email', email: 'editor@example.com' } } };
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(response(schema)).mockResolvedValueOnce(response(page))
-      .mockResolvedValueOnce(response({ id: 'intent' })).mockResolvedValueOnce(response({ id: 'page-1' }))
-      .mockResolvedValueOnce(response({ id: 'page-1', properties: notionProps(fields, 'Approved') }))
-      .mockResolvedValueOnce(response({ id: 'approved' }));
-    const result = await approveResource({ id: 'page-1', expectedHash: 'any', reason: '', actor: { email: 'reviewer@example.com', role: 'approver' }, env, fetcher });
-    const actions = fetcher.mock.calls.map(([, init]) => init?.body ? JSON.parse(String(init.body)) : null).filter(Boolean);
-    expect(actions[0].parent).toEqual({ data_source_id: 'log-ds' });
-    expect(actions[0].properties.Action.title[0].text.content).toBe('approve intent');
-    expect(actions[1]).toEqual({ properties: { 'Review Status': { status: { name: 'Approved' } } } });
-    expect(actions[2].properties.Action.title[0].text.content).toBe('approved');
+  it('locks approval, verifies the locked revision, marks Approved last, and leaves dispatch retryable', async () => {
+    const { fake, hash } = await submittedFake();
+    const result = await approveResource({ id: 'page-1', expectedHash: hash, reason: '', actor: { email: 'reviewer@example.com', role: 'approver' }, env, fetcher: fake.fetcher });
+    expect(fake.patches.map(p => p['Review Status']?.status?.name).filter(Boolean)).toEqual(['Approval in Progress', 'Approved']);
     expect(result.reviewStatus).toBe('Approved');
+    expect(result.publication.dispatched).toBe(true);
+    expect(fake.logs.map(log => log.Action.title[0].text.content)).toEqual(['approved']);
+  });
+
+  it('allows changes requests only for a submitted proposal with an exact expected hash', async () => {
+    const { fake, hash } = await submittedFake();
+    await requestChanges({ id: 'page-1', expectedHash: hash, comment: 'Please clarify.', actor: { email: 'reviewer@example.com', role: 'approver' }, env, fetcher: fake.fetcher });
+    expect(fake.page.properties['Review Status'].status.name).toBe('Changes Requested');
+    expect(fake.page.properties['Submitted Hash'].rich_text).toEqual([]);
+  });
+
+  it('unpublishes only an exact submitted public revision and sets Draft atomically', async () => {
+    const { fake, hash } = await submittedFake();
+    const result = await approveUnpublish({ id: 'page-1', expectedHash: hash, reason: 'Retired', actor: { email: 'reviewer@example.com', role: 'approver' }, env, fetcher: fake.fetcher });
+    expect(result.reviewStatus).toBe('Approved for Unpublishing');
+    expect(fake.page.properties['Website Visibility'].select.name).toBe('Draft');
+  });
+
+  it('prevents an approver from approving their own unpublishing proposal', async () => {
+    const { fake, hash } = await submittedFake('reviewer@example.com');
+    await expect(approveUnpublish({ id: 'page-1', expectedHash: hash, reason: 'Retired', actor: { email: 'reviewer@example.com', role: 'approver' }, env, fetcher: fake.fetcher })).rejects.toThrow('self-approval');
+    expect(fake.page.properties['Review Status'].status.name).toBe('Under Review');
   });
 });

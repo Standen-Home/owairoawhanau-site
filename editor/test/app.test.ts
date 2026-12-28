@@ -11,7 +11,12 @@ const baseEnv: Env = {
 
 const headers = { 'X-Local-Test-Email': 'editor@example.com', Origin: baseEnv.APP_ORIGIN, 'Content-Type': 'application/json', 'Idempotency-Key': 'key-1' };
 const request = (path: string, init: RequestInit = {}) => new Request(`https://editor.example.com${path}`, { ...init, headers: { ...headers, ...(init.headers ?? {}) } });
-const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const response = (body: unknown, status = 200) => {
+  const value: any = structuredClone(body);
+  if (value?.id?.startsWith?.('page-') && value.properties && !value.parent) value.parent = { data_source_id: 'resource-ds' };
+  if (Array.isArray(value?.results)) value.results = value.results.map((item: any) => item?.properties && !item.parent ? { ...item, parent: { data_source_id: 'resource-ds' } } : item);
+  return new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+};
 
 const page = { id: 'page-1', url: 'https://notion.so/page-1', properties: {
   Name: { type: 'title', title: [{ plain_text: 'Kōrero' }] }, 'English Title': { type: 'rich_text', rich_text: [{ plain_text: 'Talk' }] },
@@ -19,6 +24,10 @@ const page = { id: 'page-1', url: 'https://notion.so/page-1', properties: {
   Keywords: { type: 'rich_text', rich_text: [] }, Tags: { type: 'multi_select', multi_select: [{ name: 'Tikanga' }] },
   'Website Body Markdown': { type: 'rich_text', rich_text: [{ plain_text: '# Kōrero' }] },
   'Review Status': { type: 'status', status: { name: 'Under Review' } },
+  'Website Visibility': { type: 'select', select: { name: 'Public' } },
+  'Website Path': { type: 'rich_text', rich_text: [{ plain_text: 'korero.md' }] },
+  'Website Slug': { type: 'rich_text', rich_text: [{ plain_text: 'korero' }] },
+  Featured: { type: 'checkbox', checkbox: false }, 'Display Order': { type: 'number', number: 7 },
 }};
 
 describe('HTTP API guardrails', () => {
@@ -67,10 +76,27 @@ describe('HTTP API guardrails', () => {
     expect(result.headers.has('access-control-allow-origin')).toBe(false);
   });
 
+  it('returns the actual approved GitHub snapshot beside the proposed Notion fields', async () => {
+    const approved = `---\nlayout: resource\ntitle: "Old title"\ntitle_en: "Old English"\nslug: "korero"\ntags:\n  - "Tikanga"\nsummary: "Old summary"\nseo_description: "Old search text"\nkeywords: "old, words"\nfeatured: false\nwebsite_visibility: "Public"\norder: 7\n---\nOld body\n`;
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response(page))
+      .mockResolvedValueOnce(new Response(approved, { status: 200, headers: { 'content-type': 'text/plain' } }));
+    const app = createApp({ fetcher });
+    const result = await app.fetch(request('/api/resources/page-1', { method: 'GET' }), { ...baseEnv, GITHUB_OWNER: 'owner', GITHUB_REPO: 'repo' });
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({
+      approved: { name: 'Old title', websiteBodyMarkdown: 'Old body\n' },
+      proposed: { name: 'Kōrero', websiteBodyMarkdown: '# Kōrero' },
+      changedFields: expect.arrayContaining(['name', 'websiteBodyMarkdown']),
+      publicUrl: 'https://example.com/resources/korero/',
+    });
+  });
+
   it('replays the first completed response for a duplicate idempotency key', async () => {
-    const schema = { properties: { Name: { type: 'title' }, 'English Title': { type: 'rich_text' }, Summary: { type: 'rich_text' }, 'Website Description': { type: 'rich_text' }, Keywords: { type: 'rich_text' }, Tags: { type: 'multi_select' }, 'Website Body Markdown': { type: 'rich_text' }, 'Review Status': { type: 'status' } } };
+    const schema = { properties: { Name: { type: 'title' }, 'English Title': { type: 'rich_text' }, Summary: { type: 'rich_text' }, 'Website Description': { type: 'rich_text' }, Keywords: { type: 'rich_text' }, Tags: { type: 'multi_select' }, 'Website Body Markdown': { type: 'rich_text' }, 'Review Status': { type: 'status' }, 'Website Visibility': { type: 'select' }, 'Submitted Hash': { type: 'rich_text' }, 'Submitted By Email': { type: 'email' }, 'Submitted At': { type: 'date' }, 'Website Path': { type: 'rich_text' }, 'Website Slug': { type: 'rich_text' }, Featured: { type: 'checkbox' }, 'Display Order': { type: 'number' } } };
     const draft = structuredClone(page); draft.properties['Review Status'].status.name = 'Draft';
     const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ results: [] }))
       .mockResolvedValueOnce(response(schema)).mockResolvedValueOnce(response(draft)).mockResolvedValueOnce(response({}))
       .mockResolvedValueOnce(response(page)).mockResolvedValueOnce(response({})).mockResolvedValueOnce(response(page)).mockResolvedValueOnce(response({ id: 'log' }));
     const app = createApp({ fetcher });
@@ -79,6 +105,6 @@ describe('HTTP API guardrails', () => {
     const second = await app.fetch(request('/api/resources/page-1', { method: 'PATCH', body: JSON.stringify({ fields }) }), baseEnv);
     expect(first.status).toBe(200); expect(second.status).toBe(200);
     expect(await second.text()).toBe(await first.text());
-    expect(fetcher).toHaveBeenCalledTimes(7);
+    expect(fetcher).toHaveBeenCalledTimes(8);
   });
 });

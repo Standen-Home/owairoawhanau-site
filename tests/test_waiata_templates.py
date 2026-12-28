@@ -58,6 +58,16 @@ class WaiataTemplateTests(unittest.TestCase):
         header = (ROOT / "_includes" / "header.html").read_text(encoding="utf-8")
         self.assertIn('site.resources | where: "public", true', index)
         self.assertIn('site.resources | where: "public", true', resource)
+        self.assertIn('{{ page.title | escape }}', resource)
+        self.assertIn('{{ page.title_en | escape }}', resource)
+        self.assertIn('{{ t | escape }}', resource)
+        self.assertIn('{{ rel_tag | escape }}', resource)
+        resource_card = (ROOT / "_includes" / "resource-card.html").read_text(encoding="utf-8")
+        self.assertIn('{{ r.title | escape }}', resource_card)
+        self.assertIn('{{ r.summary | escape }}', resource_card)
+        self.assertIn('{{ t | escape }}', resource_card)
+        self.assertIn('value="{{ t | escape }}"', index)
+        self.assertIn('{{ t | escape }}</option>', index)
         self.assertIn('where: "public", true', header)
 
     def test_group_layout_lists_the_groups_version_links(self):

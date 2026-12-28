@@ -37,7 +37,7 @@ layout: default
             {% endfor %}
             {% assign tags = tags | uniq | sort %}
             {% for t in tags %}
-              <option value="{{ t }}">{{ t }}</option>
+              <option value="{{ t | escape }}">{{ t | escape }}</option>
             {% endfor %}
           </select>
         </div>

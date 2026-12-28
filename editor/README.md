@@ -36,7 +36,8 @@ Set non-secret vars in `wrangler.toml`, the Cloudflare dashboard, or deployment 
 - `NOTION_RESOURCE_DATA_SOURCE_ID`
 - `NOTION_EDIT_LOG_DATA_SOURCE_ID`
 - `PUBLIC_SITE_BASE_URL`
-- Optional: `GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_WORKFLOW` to dispatch the approved import
+- `GITHUB_OWNER` and `GITHUB_REPO` — also used to load the last approved generated Resource for review comparison
+- `GITHUB_WORKFLOW` — import workflow filename to dispatch after approval (normally `import-notion-resources.yml`)
 - Set `ENVIRONMENT=production` in production
 
 Set secrets without committing their values:
@@ -52,9 +53,11 @@ npx wrangler secret put GITHUB_TOKEN
 
 ## Required Notion schema
 
-The Resource data source must have: `Name` (title), `English Title`, `Summary`, `Website Description`, `Keywords`, and `Website Body Markdown` (rich text), `Tags` (multi-select), and `Review Status` (status). Review options are `Under Review`, `Changes Requested`, `Approved`, and `Approved for Unpublishing`.
+The Resource data source must have: `Name` (title); `English Title`, `Summary`, `Website Description`, `Keywords`, `Website Body Markdown`, `Website Path`, `Website Slug`, and `Submitted Hash` (rich text); `Tags` (multi-select); `Website Visibility` (select); `Review Status` (status); `Featured` (checkbox); `Display Order` (number); `Submitted By Email` (email); and `Submitted At` (date). The submitted SHA-256 hash covers every publishable field, including path, slug, visibility, featured state, and display order. The importer independently recalculates this hash and refuses to publish any terminal approval whose stored hash does not match.
 
-The Editing Log data source must accept: `Action` (title), `Resource` (relation to Resource), `Actor Email` (email), `Actor Role` (select), `Timestamp` (date), `Before Hash`, `After Hash`, `Change Summary`, and `Comment` (rich text). The log is append-only for the Worker integration.
+Review options are `Draft`, `Under Review`, `Changes Requested`, `Approval in Progress`, `Approved`, and `Approved for Unpublishing`. `Approval in Progress` is a short server-owned lock; importers freeze the prior approved output while it is present. Visibility options are `Public`, `Unlisted`, and `Draft`.
+
+The Editing Log data source must accept: `Action` (title), `Resource` (relation to Resource), `Actor Email` (email), `Actor Role` (select), `Timestamp` (date), and `Before Hash`, `After Hash`, `Change Summary`, `Comment`, `Idempotency Key`, and `Request ID` (rich text). The log is append-only for the Worker integration.
 
 ## Verification and deployment
 
@@ -65,8 +68,8 @@ npx wrangler deploy --dry-run
 npm run deploy
 ```
 
-After deployment, confirm Cloudflare Access challenges an unauthenticated browser, then sign in as one editor and one approver. Save a harmless macron-bearing change, confirm the record is `Under Review`, inspect the Editing Log, request changes, and approve. If GitHub dispatch is configured, verify the returned Actions link and workflow run.
+After deployment, confirm Cloudflare Access challenges an unauthenticated browser, then sign in as one editor and one approver. Save a harmless macron-bearing change, submit it, confirm only the submitted revision appears in the review queue, and verify the approved/proposed comparison against GitHub. Request changes, resubmit, approve, and confirm the importer workflow and public page. Use the approver-only `publish` retry endpoint if dispatch fails after Notion has already reached an approved terminal state.
 
 ## Security notes
 
-All writes require the exact same origin, JSON content type, a body no larger than 64 KiB, and an idempotency key. Responses use `no-store`, CSP, clickjacking, MIME-sniffing, referrer, and permissions protections. There is no CORS allowance. Approval is restricted to approver/admin; approvers cannot approve their own proposal, while admins must give an explicit self-approval reason. Unpublishing uses a separate explicit endpoint.
+All writes require the exact same origin, JSON content type, a body no larger than 64 KiB, and an idempotency key. Responses use `no-store`, CSP, clickjacking, MIME-sniffing, referrer, and permissions protections. There is no CORS allowance. Resource bodies reject raw HTML and unsafe Markdown link schemes. Every page ID is checked against the configured Resource data source. Saving invalidates prior submission metadata; approval requires the exact submitted hash, takes a temporary lock, and prevents approver self-approval. Admin self-approval requires an explicit reason. Unpublishing uses a separate exact-hash transition.

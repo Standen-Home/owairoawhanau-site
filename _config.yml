@@ -71,3 +71,4 @@ plugins: []
 
 exclude:
   - README.md
+  - editor

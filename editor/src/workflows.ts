@@ -1,34 +1,28 @@
-import { assertResourceSchema, managedFields, managedPayload, NotionClient, reviewStatus } from './notion';
+import {
+  assertResourceSchema, isActuallySubmitted, managedFields, managedPayload, NotionClient,
+  publicationRevision, reviewStatus, submissionMetadata, websiteVisibility,
+} from './notion';
 import type { Actor, Env, ResourceFields } from './types';
 
-interface BaseInput { id: string; actor: Actor; env: Env; fetcher?: typeof fetch }
-
+interface BaseInput { id: string; actor: Actor; env: Env; fetcher?: typeof fetch; idempotencyKey?: string; requestId?: string }
 const rich = (value: string) => ({ rich_text: value ? [{ type: 'text', text: { content: value } }] : [] });
 const title = (value: string) => ({ title: [{ type: 'text', text: { content: value } }] });
+const clearSubmission = { 'Submitted Hash': { rich_text: [] }, 'Submitted By Email': { email: null }, 'Submitted At': { date: null } };
 
-export async function hashFields(fields: ResourceFields): Promise<string> {
+export async function hashFields(fields: unknown): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify(fields));
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  return [...digest].map((value) => value.toString(16).padStart(2, '0')).join('');
+  return [...digest].map(value => value.toString(16).padStart(2, '0')).join('');
 }
+const hashPage = (page: any) => hashFields(publicationRevision(page));
 
-function equalFields(left: ResourceFields, right: ResourceFields): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
-function logProperties(input: {
-  id: string; actor: Actor; action: string; beforeHash: string; afterHash: string; summary: string; comment?: string;
-}) {
+const equalFields = (left: ResourceFields, right: ResourceFields) => JSON.stringify(left) === JSON.stringify(right);
+function logProperties(input: { id: string; actor: Actor; action: string; beforeHash: string; afterHash: string; summary: string; comment?: string; idempotencyKey?: string; requestId?: string }) {
   return {
-    Action: title(input.action),
-    Resource: { relation: [{ id: input.id }] },
-    'Actor Email': { email: input.actor.email },
-    'Actor Role': { select: { name: input.actor.role } },
-    Timestamp: { date: { start: new Date().toISOString() } },
-    'Before Hash': rich(input.beforeHash),
-    'After Hash': rich(input.afterHash),
-    'Change Summary': rich(input.summary),
-    Comment: rich(input.comment ?? ''),
+    Action: title(input.action), Resource: { relation: [{ id: input.id }] }, 'Actor Email': { email: input.actor.email },
+    'Actor Role': { select: { name: input.actor.role } }, Timestamp: { date: { start: new Date().toISOString() } },
+    'Before Hash': rich(input.beforeHash), 'After Hash': rich(input.afterHash), 'Change Summary': rich(input.summary),
+    Comment: rich(input.comment ?? ''), 'Idempotency Key': rich(input.idempotencyKey ?? ''), 'Request ID': rich(input.requestId ?? ''),
   };
 }
 
@@ -37,123 +31,221 @@ function validateFields(fields: ResourceFields): void {
   const expected = ['englishTitle', 'keywords', 'name', 'summary', 'tags', 'websiteBodyMarkdown', 'websiteDescription'];
   if (JSON.stringify(keys) !== JSON.stringify(expected)) throw new Error('only managed resource fields may be written');
   if (!fields.name.trim()) throw new Error('name is required');
-  if (!Array.isArray(fields.tags) || Object.values(fields).some((value) => typeof value !== 'string' && !Array.isArray(value))) {
-    throw new Error('invalid resource fields');
+  if (!Array.isArray(fields.tags) || Object.values(fields).some(value => typeof value !== 'string' && !Array.isArray(value))) throw new Error('invalid resource fields');
+  const limits: Record<Exclude<keyof ResourceFields, 'tags'>, number> = { name: 300, englishTitle: 300, summary: 2_000, websiteDescription: 2_000, keywords: 2_000, websiteBodyMarkdown: 50_000 };
+  for (const [key, limit] of Object.entries(limits)) if (fields[key as keyof typeof limits].length > limit) throw new Error(`${key} is too long`);
+  if (fields.tags.length > 50 || fields.tags.some(tag => tag.length > 100)) throw new Error('tags are too long');
+  const body = fields.websiteBodyMarkdown;
+  if (/<\s*\/?\s*[A-Za-z][A-Za-z0-9-]*(?:\s|\/?>)/.test(body)) throw new Error('Website Body Markdown contains raw HTML');
+  let normalized = body
+    .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#([0-9]+);?/g, (_, decimal) => String.fromCodePoint(Number.parseInt(decimal, 10)))
+    .replace(/&colon;/gi, ':')
+    .replace(/&(?:NewLine|Tab);/gi, '');
+  for (let index = 0; index < 3; index += 1) {
+    try { normalized = decodeURIComponent(normalized); } catch { break; }
   }
+  normalized = normalized.replace(/[\s\u0000-\u001f\u007f]+/g, '');
+  if (/(?:javascript|data|vbscript):/i.test(normalized)) throw new Error('Website Body Markdown contains an unsafe link scheme');
+}
+
+async function checkedClient(input: BaseInput): Promise<NotionClient> {
+  const notion = new NotionClient(input.env, input.fetcher);
+  assertResourceSchema(await notion.schema());
+  return notion;
+}
+function assertSubmitted(page: any, hash: string) {
+  if (!isActuallySubmitted(page, hash)) throw new Error('resource does not have an exact submitted revision');
+  return submissionMetadata(page);
 }
 
 export async function saveResource(input: BaseInput & { fields: ResourceFields }) {
   validateFields(input.fields);
-  const notion = new NotionClient(input.env, input.fetcher);
-  assertResourceSchema(await notion.schema());
+  const notion = await checkedClient(input);
   const beforePage = await notion.page(input.id);
+  if (reviewStatus(beforePage) === 'Approval in Progress') throw new Error('approval is in progress');
   const before = managedFields(beforePage);
-  const beforeHash = await hashFields(before);
-
-  await notion.patch(input.id, { 'Review Status': { status: { name: 'Under Review' } } });
+  const beforeHash = await hashPage(beforePage);
+  await notion.patch(input.id, { 'Review Status': { status: { name: 'Under Review' } }, ...clearSubmission });
   const held = await notion.page(input.id);
-  if (reviewStatus(held) !== 'Under Review') throw new Error('review state readback mismatch');
-
+  if (reviewStatus(held) !== 'Under Review' || submissionMetadata(held).hash) throw new Error('review state readback mismatch');
   await notion.patch(input.id, managedPayload(input.fields));
   const readback = await notion.page(input.id);
   const after = managedFields(readback);
-  if (!equalFields(after, input.fields)) throw new Error('managed field readback mismatch');
-  const afterHash = await hashFields(after);
-  const changed = Object.keys(input.fields).filter((key) => JSON.stringify(before[key as keyof ResourceFields]) !== JSON.stringify(after[key as keyof ResourceFields]));
-  await notion.log(logProperties({ id: input.id, actor: input.actor, action: 'saved', beforeHash, afterHash, summary: changed.join(', ') || 'No field changes' }));
-  return { id: input.id, reviewStatus: 'Under Review', hash: afterHash, fields: after };
+  if (reviewStatus(readback) !== 'Under Review' || !equalFields(after, input.fields)) throw new Error('managed field readback mismatch');
+  const afterHash = await hashPage(readback);
+  const changed = Object.keys(input.fields).filter(key => JSON.stringify(before[key as keyof ResourceFields]) !== JSON.stringify(after[key as keyof ResourceFields]));
+  await notion.log(logProperties({ ...input, action: 'saved', beforeHash, afterHash, summary: changed.join(', ') || 'No field changes' }));
+  return { id: input.id, reviewStatus: 'Under Review', hash: afterHash, fields: after, submitted: false };
 }
 
 export async function submitResource(input: BaseInput & { expectedHash: string }) {
-  const notion = new NotionClient(input.env, input.fetcher);
-  assertResourceSchema(await notion.schema());
+  const notion = await checkedClient(input);
   const page = await notion.page(input.id);
   if (reviewStatus(page) !== 'Under Review') throw new Error('resource is not under review');
-  const fields = managedFields(page);
-  const hash = await hashFields(fields);
+  const hash = await hashPage(page);
   if (input.expectedHash !== hash) throw new Error('proposal hash mismatch');
-  await notion.log(logProperties({ id: input.id, actor: input.actor, action: 'submitted', beforeHash: hash, afterHash: hash, summary: 'Submitted for approval' }));
-  return { id: input.id, reviewStatus: 'Under Review', hash };
+  const at = new Date().toISOString();
+  await notion.patch(input.id, { 'Submitted Hash': rich(hash), 'Submitted By Email': { email: input.actor.email.toLowerCase() }, 'Submitted At': { date: { start: at } } });
+  const readback = await notion.page(input.id);
+  const submitted = submissionMetadata(readback);
+  if (!isActuallySubmitted(readback, hash) || submitted.email !== input.actor.email.toLowerCase()) throw new Error('submission readback mismatch');
+  await notion.log(logProperties({ ...input, action: 'submitted', beforeHash: hash, afterHash: hash, summary: 'Submitted for approval' }));
+  return { id: input.id, reviewStatus: 'Under Review', hash, submitted: true, submittedBy: submitted.email, submittedAt: submitted.at };
 }
 
-export async function requestChanges(input: BaseInput & { comment: string }) {
+export async function requestChanges(input: BaseInput & { expectedHash: string; comment: string }) {
   if (!input.comment.trim()) throw new Error('comment is required');
   if (input.actor.role === 'editor') throw new Error('approver role required');
-  const notion = new NotionClient(input.env, input.fetcher);
-  assertResourceSchema(await notion.schema());
+  const notion = await checkedClient(input);
   const page = await notion.page(input.id);
-  const fields = managedFields(page);
-  const hash = await hashFields(fields);
-  await notion.patch(input.id, { 'Review Status': { status: { name: 'Changes Requested' } } });
+  if (reviewStatus(page) === 'Approval in Progress') throw new Error('approval is in progress');
+  const hash = await hashPage(page);
+  if (input.expectedHash !== hash) throw new Error('proposal hash mismatch');
+  assertSubmitted(page, hash);
+  await notion.patch(input.id, { 'Review Status': { status: { name: 'Changes Requested' } }, ...clearSubmission });
   const readback = await notion.page(input.id);
-  if (reviewStatus(readback) !== 'Changes Requested') throw new Error('review state readback mismatch');
-  await notion.log(logProperties({ id: input.id, actor: input.actor, action: 'changes requested', beforeHash: hash, afterHash: hash, summary: 'Changes requested', comment: input.comment }));
+  if (reviewStatus(readback) !== 'Changes Requested' || submissionMetadata(readback).hash) throw new Error('review state readback mismatch');
+  await notion.log(logProperties({ ...input, action: 'changes requested', beforeHash: hash, afterHash: hash, summary: 'Changes requested', comment: input.comment }));
   return { id: input.id, reviewStatus: 'Changes Requested', hash };
 }
 
-function lastEditor(page: any): string {
-  const property = page?.properties?.['Last Edited By Email'];
-  return String(property?.email ?? property?.rich_text?.[0]?.plain_text ?? '').toLowerCase();
+async function lockSubmittedRevision(notion: NotionClient, input: BaseInput & { expectedHash: string }) {
+  const proposal = await notion.page(input.id);
+  if (reviewStatus(proposal) !== 'Under Review') throw new Error('resource is not under review');
+  const hash = await hashPage(proposal);
+  if (input.expectedHash !== hash) throw new Error('proposal hash mismatch');
+  const submitted = assertSubmitted(proposal, hash);
+  await notion.patch(input.id, { 'Review Status': { status: { name: 'Approval in Progress' } } });
+  const locked = await notion.page(input.id);
+  const lockedHash = await hashPage(locked);
+  const lockedSubmission = submissionMetadata(locked);
+  if (reviewStatus(locked) !== 'Approval in Progress' || lockedHash !== hash || lockedSubmission.hash !== submitted.hash || lockedSubmission.email !== submitted.email || lockedSubmission.at !== submitted.at) {
+    try { await notion.patch(input.id, { 'Review Status': { status: { name: 'Under Review' } } }); } catch { /* retain original conflict */ }
+    throw new Error('submitted revision changed during approval');
+  }
+  return { hash, submittedBy: submitted.email, revision: publicationRevision(locked) };
 }
 
-async function proposalAuthor(notion: NotionClient, page: any, id: string): Promise<string> {
-  const embedded = lastEditor(page);
-  if (embedded) return embedded;
-  const logs = await notion.queryLogs({
-    filter: { and: [
-      { property: 'Resource', relation: { contains: id } },
-      { property: 'Action', title: { equals: 'submitted' } },
-    ] },
-    sorts: [{ property: 'Timestamp', direction: 'descending' }],
-    page_size: 1,
-  });
-  const property = logs?.results?.[0]?.properties?.['Actor Email'];
-  return String(property?.email ?? property?.rich_text?.[0]?.plain_text ?? '').toLowerCase();
-}
-
-async function dispatchImport(env: Env, fetcher: typeof fetch): Promise<{ dispatched: boolean; url?: string }> {
-  if (!env.GITHUB_TOKEN || !env.GITHUB_OWNER || !env.GITHUB_REPO || !env.GITHUB_WORKFLOW) return { dispatched: false };
-  const url = `https://api.github.com/repos/${env.GITHUB_OWNER}/${env.GITHUB_REPO}/actions/workflows/${env.GITHUB_WORKFLOW}/dispatches`;
-  const response = await fetcher(url, { method: 'POST', headers: { Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'owairoa-resource-editor' }, body: JSON.stringify({ ref: 'main' }) });
-  if (!response.ok) throw new Error(`import dispatch failed (${response.status})`);
-  return { dispatched: true, url: `https://github.com/${env.GITHUB_OWNER}/${env.GITHUB_REPO}/actions/workflows/${env.GITHUB_WORKFLOW}` };
+export interface PublicationResult { dispatched: boolean; traceId: string; workflowUrl?: string; error?: string }
+async function dispatchImport(env: Env, fetcher: typeof fetch): Promise<PublicationResult> {
+  const traceId = crypto.randomUUID();
+  if (!env.GITHUB_TOKEN || !env.GITHUB_OWNER || !env.GITHUB_REPO || !env.GITHUB_WORKFLOW) return { dispatched: false, traceId, error: 'GitHub publishing is not configured' };
+  const url = `https://api.github.com/repos/${env.GITHUB_OWNER}/${env.GITHUB_REPO}/actions/workflows/${encodeURIComponent(env.GITHUB_WORKFLOW)}/dispatches`;
+  try {
+    const response = await fetcher(url, { method: 'POST', headers: { Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'owairoa-resource-editor' }, body: JSON.stringify({ ref: 'main', inputs: { publication_trace_id: traceId } }) });
+    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+    return { dispatched: true, traceId, workflowUrl: `https://github.com/${env.GITHUB_OWNER}/${env.GITHUB_REPO}/actions/workflows/${env.GITHUB_WORKFLOW}?query=${encodeURIComponent(traceId)}` };
+  } catch (caught) {
+    return { dispatched: false, traceId, error: caught instanceof Error ? caught.message : 'dispatch failed' };
+  }
 }
 
 export async function approveResource(input: BaseInput & { expectedHash: string; reason: string }) {
   if (input.actor.role === 'editor') throw new Error('approver role required');
-  const notion = new NotionClient(input.env, input.fetcher);
-  assertResourceSchema(await notion.schema());
-  const proposal = await notion.page(input.id);
-  if (reviewStatus(proposal) !== 'Under Review') throw new Error('resource is not under review');
-  const author = await proposalAuthor(notion, proposal, input.id);
-  if (author && author === input.actor.email.toLowerCase()) {
+  const notion = await checkedClient(input);
+  const initial = await notion.page(input.id);
+  if (!['Public', 'Unlisted'].includes(websiteVisibility(initial))) throw new Error('approved resources must be Public or Unlisted');
+  const submitted = submissionMetadata(initial);
+  if (submitted.email === input.actor.email.toLowerCase()) {
     if (input.actor.role !== 'admin') throw new Error('self-approval is not allowed');
     if (!input.reason.trim()) throw new Error('admin self-approval reason is required');
   }
-  const fields = managedFields(proposal);
-  const hash = await hashFields(fields);
-  if (input.expectedHash !== 'any' && input.expectedHash !== hash) throw new Error('proposal hash mismatch');
-  await notion.log(logProperties({ id: input.id, actor: input.actor, action: 'approve intent', beforeHash: hash, afterHash: hash, summary: 'Approval started', comment: input.reason }));
-  await notion.patch(input.id, { 'Review Status': { status: { name: 'Approved' } } });
-  const approved = await notion.page(input.id);
-  if (reviewStatus(approved) !== 'Approved') throw new Error('approval readback mismatch');
-  await notion.log(logProperties({ id: input.id, actor: input.actor, action: 'approved', beforeHash: hash, afterHash: hash, summary: 'Approved for publishing', comment: input.reason }));
-  const run = await dispatchImport(input.env, input.fetcher ?? fetch);
-  return { id: input.id, reviewStatus: 'Approved', hash, run };
+  const { hash, submittedBy } = await lockSubmittedRevision(notion, input);
+  if (submittedBy === input.actor.email.toLowerCase()) {
+    if (input.actor.role !== 'admin') {
+      await notion.patch(input.id, { 'Review Status': { status: { name: 'Under Review' } } });
+      throw new Error('self-approval is not allowed');
+    }
+    if (!input.reason.trim()) {
+      await notion.patch(input.id, { 'Review Status': { status: { name: 'Under Review' } } });
+      throw new Error('admin self-approval reason is required');
+    }
+  }
+  try {
+    await notion.patch(input.id, { 'Review Status': { status: { name: 'Approved' } } });
+    const approved = await notion.page(input.id);
+    if (reviewStatus(approved) !== 'Approved' || await hashPage(approved) !== hash || submissionMetadata(approved).hash !== hash) {
+      await notion.patch(input.id, { 'Review Status': { status: { name: 'Under Review' } }, ...clearSubmission });
+      throw new Error('approval readback mismatch');
+    }
+  } catch (caught) {
+    try {
+      const current = await notion.page(input.id);
+      const validApproved = reviewStatus(current) === 'Approved' && await hashPage(current) === hash && submissionMetadata(current).hash === hash;
+      if (!validApproved) {
+        const clear = reviewStatus(current) === 'Approved' ? clearSubmission : {};
+        await notion.patch(input.id, { 'Review Status': { status: { name: 'Under Review' } }, ...clear });
+      } else {
+        await notion.log(logProperties({ ...input, action: 'approved', beforeHash: hash, afterHash: hash, summary: 'Approved for publishing', comment: input.reason }));
+        return { id: input.id, reviewStatus: 'Approved', hash, publication: await dispatchImport(input.env, input.fetcher ?? fetch) };
+      }
+    } catch { /* importer hash verification remains the final fail-closed guard */ }
+    throw caught;
+  }
+  await notion.log(logProperties({ ...input, action: 'approved', beforeHash: hash, afterHash: hash, summary: 'Approved for publishing', comment: input.reason }));
+  return { id: input.id, reviewStatus: 'Approved', hash, publication: await dispatchImport(input.env, input.fetcher ?? fetch) };
 }
 
-export async function approveUnpublish(input: BaseInput & { reason: string }) {
+export async function approveUnpublish(input: BaseInput & { expectedHash: string; reason: string }) {
   if (input.actor.role === 'editor') throw new Error('approver role required');
   if (!input.reason.trim()) throw new Error('unpublish reason is required');
-  const notion = new NotionClient(input.env, input.fetcher);
-  assertResourceSchema(await notion.schema());
+  const notion = await checkedClient(input);
+  const initial = await notion.page(input.id);
+  if (!['Public', 'Unlisted'].includes(websiteVisibility(initial))) throw new Error('only a published resource can be unpublished');
+  const initialSubmission = submissionMetadata(initial);
+  if (initialSubmission.email === input.actor.email.toLowerCase()) {
+    if (input.actor.role !== 'admin') throw new Error('self-approval is not allowed');
+    if (!input.reason.trim()) throw new Error('admin self-approval reason is required');
+  }
+  const originalVisibility = websiteVisibility(initial);
+  const { hash, submittedBy, revision } = await lockSubmittedRevision(notion, input);
+  if (submittedBy === input.actor.email.toLowerCase()) {
+    if (input.actor.role !== 'admin') {
+      await notion.patch(input.id, { 'Review Status': { status: { name: 'Under Review' } } });
+      throw new Error('self-approval is not allowed');
+    }
+    if (!input.reason.trim()) {
+      await notion.patch(input.id, { 'Review Status': { status: { name: 'Under Review' } } });
+      throw new Error('admin self-approval reason is required');
+    }
+  }
+  const finalHash = await hashFields({ ...revision, websiteVisibility: 'Draft' });
+  try {
+    await notion.patch(input.id, {
+      'Review Status': { status: { name: 'Approved for Unpublishing' } },
+      'Website Visibility': { select: { name: 'Draft' } },
+      'Submitted Hash': rich(finalHash),
+    });
+    const readback = await notion.page(input.id);
+    if (reviewStatus(readback) !== 'Approved for Unpublishing' || websiteVisibility(readback) !== 'Draft' || await hashPage(readback) !== finalHash || submissionMetadata(readback).hash !== finalHash) {
+      await notion.patch(input.id, { 'Review Status': { status: { name: 'Under Review' } }, 'Website Visibility': { select: { name: originalVisibility } }, 'Submitted Hash': rich(hash) });
+      throw new Error('unpublish readback mismatch');
+    }
+  } catch (caught) {
+    try {
+      const current = await notion.page(input.id);
+      const validTerminal = reviewStatus(current) === 'Approved for Unpublishing' && await hashPage(current) === finalHash && submissionMetadata(current).hash === finalHash;
+      if (!validTerminal) await notion.patch(input.id, { 'Review Status': { status: { name: 'Under Review' } }, 'Website Visibility': { select: { name: originalVisibility } }, 'Submitted Hash': rich(hash) });
+      else {
+        await notion.log(logProperties({ ...input, action: 'unpublish approved', beforeHash: hash, afterHash: finalHash, summary: 'Approved for unpublishing', comment: input.reason }));
+        return { id: input.id, reviewStatus: 'Approved for Unpublishing', hash: finalHash, publication: await dispatchImport(input.env, input.fetcher ?? fetch) };
+      }
+    } catch { /* importer hash verification remains the final fail-closed guard */ }
+    throw caught;
+  }
+  await notion.log(logProperties({ ...input, action: 'unpublish approved', beforeHash: hash, afterHash: finalHash, summary: 'Approved for unpublishing', comment: input.reason }));
+  return { id: input.id, reviewStatus: 'Approved for Unpublishing', hash: finalHash, publication: await dispatchImport(input.env, input.fetcher ?? fetch) };
+}
+
+export async function publishResource(input: BaseInput) {
+  if (input.actor.role === 'editor') throw new Error('approver role required');
+  const notion = await checkedClient(input);
   const page = await notion.page(input.id);
-  const fields = managedFields(page);
-  const hash = await hashFields(fields);
-  await notion.log(logProperties({ id: input.id, actor: input.actor, action: 'unpublish intent', beforeHash: hash, afterHash: hash, summary: 'Approved for unpublishing', comment: input.reason }));
-  await notion.patch(input.id, { 'Review Status': { status: { name: 'Approved for Unpublishing' } } });
-  const readback = await notion.page(input.id);
-  if (reviewStatus(readback) !== 'Approved for Unpublishing') throw new Error('unpublish readback mismatch');
-  await notion.log(logProperties({ id: input.id, actor: input.actor, action: 'unpublish approved', beforeHash: hash, afterHash: hash, summary: 'Approved for unpublishing', comment: input.reason }));
-  return { id: input.id, reviewStatus: 'Approved for Unpublishing', hash, run: await dispatchImport(input.env, input.fetcher ?? fetch) };
+  if (!['Approved', 'Approved for Unpublishing'].includes(reviewStatus(page))) throw new Error('resource is not approved for publication');
+  const hash = await hashPage(page);
+  if (submissionMetadata(page).hash !== hash) throw new Error('approved revision hash mismatch');
+  const publication = await dispatchImport(input.env, input.fetcher ?? fetch);
+  if (publication.dispatched) await notion.log(logProperties({ ...input, action: 'published', beforeHash: hash, afterHash: hash, summary: `Publishing dispatched: ${publication.traceId}` }));
+  return { id: input.id, reviewStatus: reviewStatus(page), hash, publication };
 }

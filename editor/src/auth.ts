@@ -50,7 +50,9 @@ export async function verifyAccessJwt(token: string, options: VerifyOptions): Pr
   const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
   if (!audiences.includes(options.audience)) throw new Error('invalid access token audience');
   const now = options.now ?? Math.floor(Date.now() / 1000);
-  if (typeof claims.exp !== 'number' || claims.exp <= now) throw new Error('access token expired');
+  const clockSkewSeconds = 60;
+  if (typeof claims.exp !== 'number' || claims.exp <= now - clockSkewSeconds) throw new Error('access token expired');
+  if (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || claims.nbf > now + clockSkewSeconds)) throw new Error('access token not active');
   if (typeof claims.email !== 'string' || !claims.email.trim()) throw new Error('access token email missing');
   return { email: claims.email.trim().toLowerCase(), claims };
 }

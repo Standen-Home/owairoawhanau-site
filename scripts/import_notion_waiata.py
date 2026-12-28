@@ -7,6 +7,7 @@ The repository remains the deployable output. Notion is the editable source once
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import os
@@ -28,10 +29,32 @@ GROUP_DATABASE_ID = "41c090a1-a19f-8042-814a-f42c5bfa75f1"
 NOTION_VERSION = "2026-03-11"
 MAX_RICH_TEXT_CHARS = 1900
 
-PENDING_REVIEW_STATUSES = {"Draft", "Under Review", "Changes Requested"}
+PENDING_REVIEW_STATUSES = {"Draft", "Under Review", "Changes Requested", "Approval in Progress"}
 PUBLISH_REVIEW_STATUS = "Approved"
 UNPUBLISH_REVIEW_STATUS = "Approved for Unpublishing"
 WEBSITE_VISIBILITIES = {"Public", "Unlisted", "Draft"}
+WAIATA_SCHEMA = {
+    "Name": "title", "Record Type": "select", "Review Status": "select", "Website Visibility": "select",
+    "Website Slug": "rich_text", "Website Path": "rich_text", "Website Description": "rich_text", "Website Body Markdown": "rich_text",
+    "Featured": "checkbox", "Display Order": "number", "Tags": "multi_select", "Category": "multi_select",
+    "Parent Waiata": "relation", "Groups": "relation", "Version Name": "rich_text", "Version Slug": "rich_text",
+    "Kaupapa": "rich_text", "Kupu": "rich_text", "Translation": "rich_text", "Meaning": "rich_text",
+    "Notes": "rich_text", "Private Message": "rich_text", "Artist": "rich_text", "Source": "rich_text",
+    "Audio URL": "url", "Video URL": "url", "PDF URL": "url", "Image URL": "url", "Video File": "rich_text",
+    "Public": "checkbox", "Default Version": "checkbox", "Content Status": "select", "Everyone Lyrics": "rich_text",
+    "Submitted Hash": "rich_text", "Submitted By Email": "email", "Submitted At": "date",
+}
+WAIATA_REVISION_PROPERTIES = (
+    "Name", "Record Type", "Website Slug", "Website Path", "Website Description", "Website Body Markdown",
+    "Website Visibility", "Public", "Featured", "Display Order", "Tags", "Category", "Parent Waiata", "Groups",
+    "Version Name", "Version Slug", "Default Version", "Kaupapa", "Kupu", "Everyone Lyrics", "Translation",
+    "Meaning", "Notes", "Private Message", "Artist", "Source", "Audio URL", "Video URL", "PDF URL", "Image URL",
+    "Video File", "Content Status",
+)
+GROUP_SCHEMA = {
+    "Name": "title", "Description": "rich_text", "Website Description": "rich_text",
+    "Website Slug": "rich_text", "Display Order": "number", "Public": "checkbox", "Image URL": "url",
+}
 
 
 def review_action(properties: dict[str, Any]) -> tuple[str, str]:
@@ -91,17 +114,28 @@ def query_rows(token: str) -> list[dict[str, Any]]:
     return query_data_source_rows(DATA_SOURCE_ID, token)
 
 
+def validate_data_source_schema(data_source_id: str, token: str, expected: dict[str, str], label: str) -> None:
+    schema = notion_request(f"data_sources/{data_source_id}", token)
+    properties = schema.get("properties", {})
+    for name, expected_type in expected.items():
+        actual_type = properties.get(name, {}).get("type")
+        if actual_type != expected_type:
+            raise ValueError(f"{label} schema mismatch: {name} must be {expected_type}, got {actual_type or 'missing'}")
+
+
 def rich_text_value(property_value: dict[str, Any] | None) -> str:
     if not property_value:
         return ""
-    return "".join(item.get("plain_text", "") for item in property_value.get("rich_text", []))
+    return "".join(item.get("plain_text") or item.get("text", {}).get("content", "") for item in property_value.get("rich_text", []))
 
 
 def property_value(properties: dict[str, Any], name: str) -> Any:
     value = properties.get(name, {})
     kind = value.get("type")
+    if not kind:
+        kind = next((candidate for candidate in ("title", "rich_text", "checkbox", "number", "url", "select", "status", "multi_select", "relation", "email", "date") if candidate in value), None)
     if kind == "title":
-        return "".join(item.get("plain_text", "") for item in value.get("title", []))
+        return "".join(item.get("plain_text") or item.get("text", {}).get("content", "") for item in value.get("title", []))
     if kind == "rich_text":
         return rich_text_value(value)
     if kind in {"checkbox", "number", "url"}:
@@ -114,6 +148,36 @@ def property_value(properties: dict[str, Any], name: str) -> Any:
     if kind == "relation":
         return [item.get("id") for item in value.get(kind, [])]
     return ""
+
+
+def single_value(properties: dict[str, Any], name: str) -> str:
+    value = property_value(properties, name)
+    if isinstance(value, list):
+        return str(value[0]) if value else ""
+    return str(value or "")
+
+
+def waiata_revision(row: dict[str, Any]) -> dict[str, Any]:
+    properties = row.get("properties", {})
+    revision: dict[str, Any] = {}
+    for name in WAIATA_REVISION_PROPERTIES:
+        value = property_value(properties, name)
+        if name == "Display Order" and isinstance(value, float) and value.is_integer():
+            value = int(value)
+        revision[name] = value
+    return revision
+
+
+def waiata_revision_hash(row: dict[str, Any]) -> str:
+    encoded = json.dumps(waiata_revision(row), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def verify_terminal_revision(row: dict[str, Any]) -> None:
+    submitted_hash = str(property_value(row.get("properties", {}), "Submitted Hash") or "").strip()
+    expected_hash = waiata_revision_hash(row)
+    if not submitted_hash or submitted_hash != expected_hash:
+        raise ValueError(f"approved Waiata revision hash mismatch: {row.get('id') or 'unknown'}")
 
 
 def website_visibility(properties: dict[str, Any]) -> str:
@@ -278,14 +342,14 @@ def page_properties(record: dict[str, Any]) -> dict[str, Any]:
     tags = record.get("tags") or []
     if isinstance(tags, str):
         tags = [tags]
-    return {
+    properties = {
         "Name": title_property(str(record.get("title") or record.get("name") or "Untitled waiata")),
         "Website Slug": text_property(str(record.get("slug") or "")),
         "Website Path": text_property(str(Path(record["_path"]).relative_to(record["_repo_root"] / "_waiata"))),
         "Public": {"checkbox": bool(record.get("public", False))},
         "Featured": {"checkbox": bool(record.get("featured", False))},
         "Display Order": {"number": record.get("order")},
-        "Category": select_property(str(record.get("category") or "")),
+        "Category": multi_select_property([str(record.get("category"))] if record.get("category") else []),
         "Tags": multi_select_property([str(tag) for tag in tags]),
         "Artist": text_property(str(record.get("composer") or "")),
         "Source": text_property(str(record.get("source") or "")),
@@ -300,10 +364,14 @@ def page_properties(record: dict[str, Any]) -> dict[str, Any]:
         "Translation": section_property(str(record.get("_body") or ""), "Translation"),
         "Meaning": text_property(meaning_text(str(record.get("_body") or ""))),
         "Notes": section_property(str(record.get("_body") or ""), "Notes"),
-        "Review Status": status_property("Approved"),
+        "Review Status": select_property("Approved"),
         "Website Visibility": select_property("Public" if record.get("public") is True else "Draft"),
         "Content Status": select_property("Published" if record.get("public") is True else "Draft"),
+        "Submitted By Email": {"email": None},
+        "Submitted At": {"date": None},
     }
+    properties["Submitted Hash"] = text_property(waiata_revision_hash({"id": "bootstrap", "properties": properties}))
+    return properties
 
 
 def extract_section(body: str, heading: str) -> str:
@@ -417,7 +485,7 @@ def build_markdown(row: dict[str, Any]) -> tuple[Path, str]:
         f"title: {yaml_scalar(title)}",
         f"title_en: {yaml_scalar('')}",
         f"slug: {yaml_scalar(slug)}",
-        f"category: {yaml_scalar(property_value(props, 'Category'))}",
+        f"category: {yaml_scalar(single_value(props, 'Category'))}",
         "tags:",
         *[f"  - {yaml_scalar(tag)}" for tag in tags],
         f"composer: {yaml_scalar(property_value(props, 'Artist'))}",
@@ -428,7 +496,7 @@ def build_markdown(row: dict[str, Any]) -> tuple[Path, str]:
         f"pdf: {yaml_scalar(safe_external_url(property_value(props, 'PDF URL'), 'PDF URL'))}",
         f"video_url: {yaml_scalar(safe_external_url(property_value(props, 'Video URL'), 'Video URL'))}",
         f"image: {yaml_scalar(safe_external_url(property_value(props, 'Image URL'), 'Image URL'))}",
-        f"order: {order if order is not None else 999}",
+        f"order: {yaml_scalar(order if order is not None else 999)}",
         f"notion_page_id: {yaml_scalar(row['id'])}",
         "source_of_truth: notion",
         "---",
@@ -586,7 +654,7 @@ def build_structured_outputs(
                 f"version_slug: {yaml_scalar(version_item['slug'])}",
                 f"version_count: {len(visible_versions)}",
                 f"website_visibility: {yaml_scalar(visibility)}",
-                f"category: {yaml_scalar(property_value(parent_props, 'Category'))}",
+                f"category: {yaml_scalar(single_value(parent_props, 'Category'))}",
                 "tags:",
                 *[f"  - {yaml_scalar(tag)}" for tag in tags],
                 "groups:",
@@ -612,7 +680,7 @@ def build_structured_outputs(
                 f"video_url: {yaml_scalar(safe_external_url(property_value(version_props, 'Video URL'), 'Video URL'))}",
                 f"video_file: {yaml_scalar(safe_external_url(property_value(version_props, 'Video File'), 'Video File'))}",
                 f"image: {yaml_scalar(safe_external_url(property_value(version_props, 'Image URL'), 'Image URL'))}",
-                f"order: {order if order not in (None, '') else 999}",
+                f"order: {yaml_scalar(order if order not in (None, '') else 999)}",
                 f"notion_page_id: {yaml_scalar(parent_id)}",
                 f"notion_version_page_id: {yaml_scalar(version['id'])}",
                 "source_of_truth: notion",
@@ -651,7 +719,7 @@ def build_structured_outputs(
                 repertoire["waiata"].append(
                     {
                         "title": title,
-                        "category": property_value(parent_props, "Category"),
+                        "category": single_value(parent_props, "Category"),
                         "version_label": item["label"],
                         "version_url": item["url"],
                         "order": order if order is not None else 999,
@@ -826,17 +894,38 @@ def plan_structured_outputs(
 
     existing_families = read_managed_waiata_families(repo_root)
     frozen_parent_ids = set(existing_families) - set(parents)
+    for parent_id, existing_outputs in existing_families.items():
+        if parent_id not in parents:
+            continue
+        existing_version_ids = {
+            str(split_front_matter(content)[0].get("notion_version_page_id") or "").strip()
+            for content in existing_outputs.values()
+            if split_front_matter(content)[0].get("record_type") == "version"
+        }
+        existing_version_ids.discard("")
+        current_version_ids = {str(version.get("id") or "").strip() for version in versions_by_parent.get(parent_id, [])}
+        if existing_version_ids - current_version_ids:
+            frozen_parent_ids.add(parent_id)
     approved_rows: list[dict[str, Any]] = []
     for parent_id, parent in parents.items():
+        if parent_id in frozen_parent_ids:
+            continue
         parent_action, _ = decisions[parent_id]
         versions = versions_by_parent.get(parent_id, [])
         if parent_action == "freeze" or any(decisions[version["id"]][0] == "freeze" for version in versions):
             frozen_parent_ids.add(parent_id)
             continue
         if parent_action == "unpublish":
+            verify_terminal_revision(parent)
             continue
+        verify_terminal_revision(parent)
         approved_rows.append(parent)
-        approved_rows.extend(version for version in versions if decisions[version["id"]][0] == "publish")
+        for version in versions:
+            version_action = decisions[version["id"]][0]
+            if version_action in {"publish", "unpublish"}:
+                verify_terminal_revision(version)
+            if version_action == "publish":
+                approved_rows.append(version)
 
     generated = build_structured_outputs(approved_rows, groups_by_id)
     generated_groups = {path: content for path, content in generated.items() if path.parts[0] == "_groups"}
@@ -910,10 +999,12 @@ def sync_outputs(
 
 
 def pull_public(repo_root: Path, token: str, dry_run: bool = False) -> tuple[int, list[Path], list[Path]]:
+    validate_data_source_schema(DATA_SOURCE_ID, token, WAIATA_SCHEMA, "Waiata")
     rows = query_rows(token)
     structured = any(property_value(row.get("properties", {}), "Record Type") for row in rows)
     if structured:
         validate_structured_rows(rows)
+        validate_data_source_schema(GROUP_DATA_SOURCE_ID, token, GROUP_SCHEMA, "Group")
         group_rows = query_data_source_rows(GROUP_DATA_SOURCE_ID, token)
         outputs = plan_structured_outputs(repo_root, rows, build_group_index(group_rows))
         written, removed = sync_outputs(repo_root, outputs, dry_run)
@@ -924,9 +1015,7 @@ def pull_public(repo_root: Path, token: str, dry_run: bool = False) -> tuple[int
         )
         return canonical_count, written, removed
 
-    outputs = build_legacy_outputs(rows)
-    written, removed = sync_outputs(repo_root, outputs, dry_run)
-    return len(outputs), written, removed
+    raise ValueError("legacy Waiata rows are not approval-safe; migrate to structured Waiata/Version records before pulling")
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -3,9 +3,9 @@ layout: default
 ---
 <section class="hero">
   <div class="hero-box">
-    <h1 class="page-title">{{ page.title }}</h1>
+    <h1 class="page-title">{{ page.title | escape }}</h1>
     {% if page.title_en %}
-      <div class="page-title-en">{{ page.title_en }}</div>
+      <div class="page-title-en">{{ page.title_en | escape }}</div>
     {% endif %}
   </div>
 </section>
@@ -14,7 +14,7 @@ layout: default
 
   {% if page.tags %}
     <p>
-      {% for t in page.tags %}<span class="badge">{{ t }}</span>{% endfor %}
+      {% for t in page.tags %}<span class="badge">{{ t | escape }}</span>{% endfor %}
     </p>
   {% endif %}
 
@@ -34,7 +34,7 @@ layout: default
     {% assign related = site.resources | where: "public", true | where_exp: "r", "r.url != page.url" | where_exp: "r", "r.tags contains rel_tag" | sort: "title" %}
     {% if related.size > 0 %}
       <h2>Related resources</h2>
-      <p class="note">More resources tagged <span class="badge">{{ rel_tag }}</span></p>
+      <p class="note">More resources tagged <span class="badge">{{ rel_tag | escape }}</span></p>
       <div class="resource-list">
         {% for r in related limit:6 %}
           {% include resource-card.html r=r %}

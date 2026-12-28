@@ -37,6 +37,14 @@ describe('Cloudflare Access authentication', () => {
     await expect(verifyAccessJwt(token, { teamDomain: 'team.cloudflareaccess.com', audience: 'aud-1', jwks })).rejects.toThrow();
   });
 
+  it('allows documented clock skew but rejects tokens whose nbf is farther in the future', async () => {
+    const now = 2_000_000_000;
+    const withinSkew = await fixture({ nbf: now + 30, exp: now + 300 });
+    await expect(verifyAccessJwt(withinSkew.token, { teamDomain: 'team.cloudflareaccess.com', audience: 'aud-1', jwks: withinSkew.jwks, now })).resolves.toBeDefined();
+    const tooEarly = await fixture({ nbf: now + 61, exp: now + 300 });
+    await expect(verifyAccessJwt(tooEarly.token, { teamDomain: 'team.cloudflareaccess.com', audience: 'aud-1', jwks: tooEarly.jwks, now })).rejects.toThrow('not active');
+  });
+
   it('rejects a signature made by a different key', async () => {
     const first = await fixture();
     const other = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
