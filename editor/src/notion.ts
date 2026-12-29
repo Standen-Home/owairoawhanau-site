@@ -8,7 +8,9 @@ export class NotionClient {
   constructor(private env: Env, private fetcher: typeof fetch = fetch) {}
 
   async request(path: string, init: RequestInit = {}): Promise<any> {
-    const response = await this.fetcher(`${API}/${path.replace(/^\//, '')}`, {
+    // Workers rejects native fetch when called with the client as its receiver.
+    const { fetcher } = this;
+    const response = await fetcher(`${API}/${path.replace(/^\//, '')}`, {
       ...init,
       headers: {
         Authorization: `Bearer ${this.env.NOTION_API_TOKEN}`,

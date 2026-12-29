@@ -9,6 +9,14 @@ const env: Env = {
 };
 const response = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 
+it('queries Resources without calling Workers fetch as a NotionClient method', async () => {
+  const workerFetch = async function (this: unknown) {
+    if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+    return response({ results: [] });
+  };
+  await expect(new NotionClient(env, workerFetch).query()).resolves.toEqual({ results: [] });
+});
+
 describe('Resource ownership', () => {
   it.each([
     { type: 'data_source_id', data_source_id: 'other-ds' },
