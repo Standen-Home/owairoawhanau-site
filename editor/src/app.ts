@@ -185,6 +185,7 @@ export function createApp(dependencies: Dependencies = {}): App {
     if (!['PATCH', 'POST'].includes(request.method)) return error('not found', 404);
     requireWriteGuards(request, env);
     const body = await readJson(request);
+    if (body?.websiteVisibility !== undefined && actor.role !== 'admin') throw new HttpError(403, 'Only admins can set Website Visibility');
     const protectedAction = url.pathname.match(/^\/api\/resources\/[^/]+\/(request-changes|approve|approve-unpublish|publish)$/);
     if (protectedAction && !roleAtLeast(actor.role, 'approver')) throw new HttpError(403, 'approver role required');
     // Use the same payload-bound key for pending, completed and edit-log lookups.
@@ -198,7 +199,7 @@ export function createApp(dependencies: Dependencies = {}): App {
     const completedAction = save ? 'saved' : ({ submit: 'submitted', 'request-changes': 'changes requested', approve: 'approved', 'approve-unpublish': 'unpublish approved', publish: 'published' } as const)[action![2] as 'submit' | 'request-changes' | 'approve' | 'approve-unpublish' | 'publish'];
     return performWrite(idempotency, async () => {
       if (await notion.operationCompleted(idempotencyKey, actor.email, completedAction, resourceId)) return json({ replayed: true, refreshRequired: true });
-      if (request.method === 'PATCH' && save) return json(await saveResource({ id: resourceId, fields: body?.fields, actor, env, fetcher, idempotencyKey, requestId }));
+      if (request.method === 'PATCH' && save) return json(await saveResource({ id: resourceId, fields: body?.fields, websiteVisibility: body?.websiteVisibility, actor, env, fetcher, idempotencyKey, requestId }));
       const id = resourceId;
       if (action![2] === 'submit') return json(await submitResource({ id, expectedHash: body.expectedHash, actor, env, fetcher, idempotencyKey, requestId }));
       if (action![2] === 'request-changes') return json(await requestChanges({ id, expectedHash: body.expectedHash, comment: body.comment ?? '', actor, env, fetcher, idempotencyKey, requestId }));

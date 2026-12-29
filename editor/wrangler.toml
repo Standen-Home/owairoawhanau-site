@@ -4,6 +4,14 @@ compatibility_date = "2026-12-01"
 # Keep dashboard-managed runtime settings across Git deployments.
 keep_vars = true
 
+[[durable_objects.bindings]]
+name = "VISIBILITY_CLAIMS"
+class_name = "VisibilityClaim"
+
+[[migrations]]
+tag = "visibility-v1"
+new_sqlite_classes = ["VisibilityClaim"]
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

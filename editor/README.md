@@ -1,5 +1,7 @@
 # Ō Wairoa Resource editor
 
+`VISIBILITY_CLAIMS` is a private SQLite-backed Durable Object binding, not D1. Deploy the `visibility-v1` migration with the Worker. Only the first explicit admin visibility selection uses it. A per-page opaque claim survives restarts and ambiguous writes. A known rejection releases it; ordinary edits never require it. If a conflict persists, reopen and inspect Notion and the editing log. If still blank, pause writes and reconcile outstanding requests before an operator clears that page’s claim. Never auto-expire or bulk-reset claims. Do not edit visibility directly in Notion during initialization.
+
 A no-D1 Cloudflare Worker for editing the existing Notion Resource records under review. It serves a phone-first static interface and dedicated API routes; it is not a general Notion proxy.
 
 ## Prerequisites

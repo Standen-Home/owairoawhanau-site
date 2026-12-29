@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Rauemi editor</title>
-  <link rel="stylesheet" href="/styles.css?v=catalog1">
-  <script src="/app.js?v=save4" type="module"></script>
+  <link rel="stylesheet" href="/styles.css?v=visibility1">
+  <script src="/app.js?v=visibility1" type="module"></script>
 </head>
 <body>
   <header><div><strong>Rauemi</strong><span>Resource editor</span></div><nav>
@@ -37,6 +37,14 @@
       <button class="back" type="button" data-go="list">← Back to resources</button>
       <h1 id="edit-title">Edit resource</h1>
       <form id="resource-form">
+        <div id="visibility-wrap" hidden>
+          <label>Website Visibility<select id="visibility" disabled>
+            <option value="">Choose before submitting</option>
+            <option value="Public">Public — listed on the website</option>
+            <option value="Unlisted">Unlisted — anyone with the link</option>
+          </select></label>
+          <small>Save your choice, then submit for review. Unlisted is not private.</small>
+        </div>
         <label>Name<input name="name" required maxlength="200"></label>
         <label>English title<input name="englishTitle" maxlength="200"></label>
         <label>Summary<textarea name="summary" rows="4"></textarea></label>

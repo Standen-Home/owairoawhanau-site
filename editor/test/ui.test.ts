@@ -29,15 +29,17 @@ describe('phone-first editor UI', () => {
   });
 
   it('binds retry keys and save confirmations to the submitted body', () => {
-    expect(html).toContain('/app.js?v=save4');
+    expect(html).toContain('/app.js?v=visibility1');
+    expect(html).toContain('id="visibility-wrap" hidden');
+    expect(html).toContain('value="Unlisted"');
     expect(script).toContain('retry?.body !== options.body');
-    expect(script).toContain('body !== JSON.stringify({ fields: fields() })');
+    expect(script).toContain('body !== draftBody()');
     expect(script).toMatch(/if \(data.refreshRequired\) throw new Error\('Refresh/);
   });
 
   afterEach(() => vi.unstubAllGlobals());
 
-  async function editor() {
+  async function editor(role = 'editor', websiteVisibility = 'Public') {
     function element() {
       const listeners = new Map<string, (event: Event) => unknown>();
       return {
@@ -51,7 +53,9 @@ describe('phone-first editor UI', () => {
       ([, name]) => [name, { value: '' }]));
     const form = { ...element(), ...controls, elements: { namedItem: (name: string) => controls[name] } };
     const save = element(), submit = element(), state = element();
+    const visibility = { ...element(), value: '' }, wrap = { hidden: true };
     const nodes: Record<string, unknown> = {
+      '#visibility': visibility, '#visibility-wrap': wrap,
       '#resource-form': form, '#save': save, '#submit': submit, '#save-state': state,
     };
     vi.stubGlobal('window', element());
@@ -60,8 +64,8 @@ describe('phone-first editor UI', () => {
     let resolve!: (response: Response) => void, reject!: (error: Error) => void;
     vi.stubGlobal('fetch', (path: string, options: RequestInit) => {
       if (!options.body) return Response.json(path === '/api/resources'
-        ? { resources: [{ id: 'r' }], actor: { role: 'editor' } }
-        : { id: 'r', fields: { name: 'Original' }, hash: 'original' });
+        ? { resources: [{ id: 'r' }], actor: { role } }
+        : { id: 'r', fields: { name: 'Original' }, proposed: { websiteVisibility }, hash: 'original' });
       writes.push(options);
       return new Promise<Response>((ok, fail) => { resolve = ok; reject = fail; });
     });
@@ -70,12 +74,40 @@ describe('phone-first editor UI', () => {
     await import('../public/app.js');
     await edit.fire('click');
     return {
-      writes, state, controls, buttons: () => [save.disabled, submit.disabled],
+      writes, state, controls, visibility, wrap, buttons: () => [save.disabled, submit.disabled],
       change(name: string) { controls.name.value = name; form.fire('input'); },
       save: () => form.fire('submit'), review: () => submit.fire('click'),
       succeed: (hash: string) => resolve(Response.json({ hash })), fail: () => reject(new Error('offline')),
     };
   }
+
+  it('sends an explicit admin choice only once and requires a new submission', async () => {
+    const ui = await editor('admin', '');
+    expect(ui.wrap.hidden).toBe(false);
+    expect(ui.visibility.value).toBe('');
+    ui.visibility.value = 'Unlisted';
+    ui.review();
+    expect(ui.writes).toHaveLength(0);
+    const save = ui.save();
+    expect(JSON.parse(String(ui.writes[0].body)).websiteVisibility).toBe('Unlisted');
+    ui.succeed('updated');
+    await save;
+    expect(ui.wrap.hidden).toBe(true);
+    const review = ui.review();
+    expect(JSON.parse(String(ui.writes[1].body))).toEqual({ expectedHash: 'updated' });
+    ui.succeed('updated');
+    await review;
+    const again = ui.save();
+    expect(JSON.parse(String(ui.writes[2].body))).not.toHaveProperty('websiteVisibility');
+    ui.succeed('updated');
+    await again;
+  });
+
+  it.each([['editor', ''], ['admin', 'Public']])('hides initial visibility for %s with %s', async (role, value) => {
+    const ui = await editor(role, value);
+    expect(ui.wrap.hidden).toBe(true);
+    expect(ui.visibility.disabled).toBe(true);
+  });
 
   it('blocks overlapping form submissions and lets the newer draft retry after completion', async () => {
     const ui = await editor();

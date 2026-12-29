@@ -1,4 +1,5 @@
 import importlib.util
+from copy import deepcopy
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +12,12 @@ spec.loader.exec_module(resources)
 
 
 class NotionResourceTests(unittest.TestCase):
+    def test_whole_number_order_matches_worker_json(self):
+        def revision(value):
+            return resources.resource_revision_hash({'properties': {'Display Order': {'type': 'number', 'number': value}}})
+        self.assertEqual(revision(1.0), revision(1))
+        self.assertNotEqual(revision(1.5), revision(1))
+
     def test_full_property_query_version_matches_editor(self):
         # 2026-12-01 returns only Name for the unfiltered list endpoint.
         self.assertEqual(resources.NOTION_VERSION, "2026-03-11")
@@ -258,6 +265,15 @@ class NotionResourceTests(unittest.TestCase):
                 row("unlisted-new", "Approved", "Unlisted", "private.md", "Private"),
                 row("remove-me", "Approved for Unpublishing", "Draft", "remove.md"),
             ]
+            legacy = row("legacy", None, None, "changed.md")
+            legacy["properties"]["Review Status"] = prop("select", None)
+            legacy["properties"]["Public"] = prop("checkbox", True)
+            previous = "---\nnotion_page_id: legacy\nsource_of_truth: notion\n---\nOriginal body"
+            (resource_dir / "original.md").write_text(previous, encoding="utf-8")
+            pending = row("legacy-pending", "Under Review", None, "pending.md")
+            pending["properties"]["Review Status"] = prop("select", "Under Review")
+            rows.extend([legacy, pending, row("legacy-new", None, None, "never.md")])
+            snapshot = deepcopy(rows)
             original_query = resources.query_rows
             original_schema = resources.validate_live_schema
             resources.query_rows = lambda token: rows
@@ -268,10 +284,13 @@ class NotionResourceTests(unittest.TestCase):
                 resources.query_rows = original_query
                 resources.validate_live_schema = original_schema
 
-            self.assertEqual(count, 4)
+            self.assertEqual(rows, snapshot)
+            self.assertEqual((resource_dir / "original.md").read_text(encoding="utf-8"), previous)
+            self.assertEqual(count, 5)
             self.assertEqual(
                 set(written),
                 {
+                    Path("_resources/original.md"),
                     Path("_resources/frozen.md"),
                     Path("_resources/absent.md"),
                     Path("_resources/new-name.md"),

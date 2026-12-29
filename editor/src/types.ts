@@ -17,6 +17,7 @@ export interface Env {
   ENVIRONMENT?: string;
   LOCAL_TEST_BYPASS?: string;
   ASSETS?: Fetcher;
+  VISIBILITY_CLAIMS?: DurableObjectNamespace;
 }
 
 export interface Actor { email: string; role: Role }

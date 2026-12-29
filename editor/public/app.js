@@ -119,7 +119,18 @@ async function load() {
   catalogTabs.forEach(button => { button.hidden = !admin; });
   if (!admin) clearCatalog();
 }
-async function openResource(id){saveState.textContent='Loading…';show('edit');try{const data=await api(`/api/resources/${encodeURIComponent(id)}`);current=data;for(const [name,value] of Object.entries(data.fields)){const control=form.elements.namedItem(name);if(control)control.value=Array.isArray(value)?value.join(', '):value;}currentHash=data.hash;confirmedBody=JSON.stringify({ fields: fields() });saveState.textContent='No unsaved changes';}catch(error){saveState.textContent=`Could not load this resource. ${error.message}`;}}
+const visibility = document.querySelector('#visibility');
+const visibilityWrap = document.querySelector('#visibility-wrap');
+function showChoice(show) {
+  visibilityWrap.hidden = !show;
+  visibility.disabled = !show;
+  visibility.value = '';
+}
+function draftBody() {
+  const choice = !visibilityWrap.hidden && visibility.value;
+  return JSON.stringify({ fields: fields(), ...(choice ? { websiteVisibility: choice } : {}) });
+}
+async function openResource(id){current=null;confirmedBody=null;showChoice(false);saveState.textContent='Loading…';show('edit');try{const data=await api(`/api/resources/${encodeURIComponent(id)}`);current=data;for(const [name,value] of Object.entries(data.fields)){const control=form.elements.namedItem(name);if(control)control.value=Array.isArray(value)?value.join(', '):value;}currentHash=data.hash;showChoice(actor?.role === 'admin' && data.proposed?.websiteVisibility === '');confirmedBody=draftBody();saveState.textContent='No unsaved changes';}catch(error){saveState.textContent=`Could not load this resource. ${error.message}`;}}
 const fields=()=>({name:form.name.value,englishTitle:form.englishTitle.value,summary:form.summary.value,websiteDescription:form.websiteDescription.value,keywords:form.keywords.value,tags:form.tags.value.split(',').map(v=>v.trim()).filter(Boolean),websiteBodyMarkdown:form.websiteBodyMarkdown.value});
 let confirmedBody = null;
 form.addEventListener('input',()=>saveState.textContent='Unsaved changes');
@@ -128,6 +139,7 @@ const submitButton = document.querySelector('#submit');
 let saving = false;
 function setSaving(value) {
   saving = value;
+  visibility.disabled = value || visibilityWrap.hidden;
   saveButton.disabled = value;
   submitButton.disabled = value;
 }
@@ -135,18 +147,20 @@ form.addEventListener('submit', async event => {
   event.preventDefault();
   if (!current || saving) return;
   const resource = current;
-  const body = JSON.stringify({ fields: fields() });
+  const body = draftBody();
   saveState.textContent = 'Saving…';
   confirmedBody = null;
   setSaving(true);
   try {
     const result = await api(`/api/resources/${encodeURIComponent(resource.id)}`, { method: 'PATCH', body });
     if (resource !== current) return;
-    if (body !== JSON.stringify({ fields: fields() })) {
+    const edited = body !== draftBody();
+    if (JSON.parse(body).websiteVisibility) showChoice(false);
+    if (edited) {
       saveState.textContent = 'Unsaved changes';
       return;
     }
-    confirmedBody = body;
+    confirmedBody = draftBody();
     currentHash = result.hash;
     saveState.textContent = 'Saved — under review';
     await load();
@@ -160,7 +174,7 @@ form.addEventListener('submit', async event => {
 submitButton.addEventListener('click', async () => {
   if (!current || saving) return;
   const resource = current;
-  const body = JSON.stringify({ fields: fields() });
+  const body = draftBody();
   if (!currentHash || confirmedBody !== body) {
     saveState.textContent = 'Save your changes first, then submit for review.';
     return;
@@ -172,7 +186,7 @@ submitButton.addEventListener('click', async () => {
       method: 'POST', body: JSON.stringify({ expectedHash: currentHash }),
     });
     if (resource !== current) return;
-    saveState.textContent = body === JSON.stringify({ fields: fields() })
+    saveState.textContent = body === draftBody()
       ? 'Submitted for review' : 'Saved version submitted. Newer changes are unsaved.';
     await load();
   } catch (error) {

@@ -117,6 +117,10 @@ def property_value(properties: dict[str, Any], name: str) -> Any:
 
 def resource_revision(row: dict[str, Any]) -> dict[str, Any]:
     props = row.get("properties", {})
+    order = property_value(props, "Display Order")
+    # Match JSON.stringify for whole numbers returned by Notion as floats.
+    if isinstance(order, float) and order.is_integer():
+        order = int(order)
     tags = property_value(props, "Tags") or []
     if isinstance(tags, str):
         tags = [tags]
@@ -132,7 +136,7 @@ def resource_revision(row: dict[str, Any]) -> dict[str, Any]:
         "websiteSlug": str(property_value(props, "Website Slug") or ""),
         "websiteVisibility": str(property_value(props, "Website Visibility") or ""),
         "featured": bool(property_value(props, "Featured")),
-        "displayOrder": property_value(props, "Display Order"),
+        "displayOrder": order,
     }
 
 
@@ -359,7 +363,17 @@ def plan_resource_outputs(repo_root: Path, rows: list[dict[str, Any]]) -> dict[P
         if page_id in seen_ids:
             raise ValueError(f"duplicate Notion resource page id: {page_id}")
         seen_ids.add(page_id)
-        action, visibility = review_action(row.get("properties", {}))
+        props = row.get("properties", {})
+        review = props.get("Review Status", {})
+        kind = review.get("type")
+        visibility_prop = props.get("Website Visibility", {})
+        # Explicitly empty legacy selects cannot replace the last approved file.
+        if (visibility_prop.get("type") == "select" and visibility_prop.get("select", False) is None
+                and kind in ("select", "status") and kind in review):
+            state = review[kind]
+            if state is None or (isinstance(state, dict) and state.get("name") in PENDING_REVIEW_STATUSES):
+                continue
+        action, visibility = review_action(props)
         if action in {"publish", "unpublish"}:
             verify_terminal_revision(row)
         decisions.append((row, action, visibility))

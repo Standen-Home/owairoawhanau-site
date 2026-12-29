@@ -75,11 +75,49 @@ function assertSubmitted(page: any, hash: string) {
   return submissionMetadata(page);
 }
 
-export async function saveResource(input: BaseInput & { fields: ResourceFields }) {
+function requireVisibility(page: any) {
+  if (!['Public', 'Unlisted'].includes(websiteVisibility(page))) {
+    throw new ResourceValidationError('An admin must set Website Visibility to Public or Unlisted in Edit, save changes and resubmit for review.');
+  }
+}
+
+type SaveInput = BaseInput & { fields: ResourceFields; websiteVisibility?: unknown };
+
+export async function saveResource(input: SaveInput) {
   validateFields(input.fields);
   const notion = await checkedClient(input);
+  const choice = input.websiteVisibility;
+  if (choice === undefined) return commitSave(input, notion, () => {});
+  if (input.actor.role !== 'admin' || (choice !== 'Public' && choice !== 'Unlisted')) throw new ResourceValidationError('Invalid Website Visibility choice');
+  const page = await notion.page(input.id);
+  if (page.properties?.['Website Visibility']?.select !== null) throw new ResourceValidationError('Website Visibility is already set or unavailable. Reopen the resource.');
+  const claims = input.env.VISIBILITY_CLAIMS;
+  if (!claims || !page.id) throw new NotionError('Visibility protection is not configured', 503);
+  const stub = claims.get(claims.idFromName(page.id.replaceAll('-', '').toLowerCase()));
+  const token = crypto.randomUUID();
+  const claim = (method: string) => stub.fetch('https://visibility.internal/', { method, body: token });
+  const result = await claim('POST');
+  if (result.status === 409) throw new Error('Visibility state is being set or needs verification. Reopen the resource.');
+  if (result.status !== 204) throw new NotionError('Visibility protection unavailable', 503);
+  let attempted = false;
+  try {
+    return await commitSave(input, notion, value => { attempted = value; });
+  } catch (e) {
+    // Never unlock an ambiguous PATCH, a completed update or a failed audit.
+    if (!attempted) await claim('DELETE');
+    throw e;
+  }
+}
+
+async function commitSave(input: SaveInput, notion: Awaited<ReturnType<typeof checkedClient>>, markAttempt: (value: boolean) => void) {
   const beforePage = await notion.page(input.id);
   if (reviewStatus(beforePage) === 'Approval in Progress') throw new Error('approval is in progress');
+  const choice = input.websiteVisibility;
+  if (choice !== undefined) {
+    if (input.actor.role !== 'admin' || (choice !== 'Public' && choice !== 'Unlisted')) throw new ResourceValidationError('Invalid Website Visibility choice');
+    if (beforePage.properties?.['Website Visibility']?.select !== null) throw new ResourceValidationError('Website Visibility is already set or unavailable. Reopen the resource.');
+  }
+  const visibilityPatch = choice === undefined ? {} : { 'Website Visibility': { select: { name: choice } } };
   const before = managedFields(beforePage);
   const beforeHash = await hashPage(beforePage);
   const managed = managedPayload(input.fields);
@@ -87,16 +125,20 @@ export async function saveResource(input: BaseInput & { fields: ResourceFields }
   let patched = false;
   let readback;
   try {
-    await notion.patch(input.id, { 'Review Status': notion.review('Under Review'), ...clearSubmission, ...managed });
+    markAttempt(true);
+    await notion.patch(input.id, { 'Review Status': notion.review('Under Review'), ...clearSubmission, ...managed, ...visibilityPatch });
     patched = true;
     readback = await notion.page(input.id);
   } catch (error) {
-    if (!patched && error instanceof NotionError && error.status < 500) throw error;
+    if (!patched && error instanceof NotionError && error.status < 500) {
+      if ([400, 401, 403, 404, 409, 429].includes(error.status)) markAttempt(false);
+      throw error;
+    }
     throw new NotionError(`Resource save not confirmed. ${warning}`);
   }
   const props = readback.properties;
   const complete = Object.entries(managed).every(([name, value]) => Array.isArray(props?.[name]?.[Object.keys(value as object)[0]]));
-  if (!complete || reviewStatus(readback) !== 'Under Review' || props['Submitted Hash']?.rich_text?.length !== 0
+  if (!complete || (choice !== undefined && websiteVisibility(readback) !== choice) || reviewStatus(readback) !== 'Under Review' || props['Submitted Hash']?.rich_text?.length !== 0
       || props['Submitted By Email']?.email !== null || props['Submitted At']?.date !== null
       || !equalFields(managedFields(readback), input.fields)) {
     throw new Error(`Resource readback mismatch. ${warning}`);
@@ -104,6 +146,7 @@ export async function saveResource(input: BaseInput & { fields: ResourceFields }
   const after = managedFields(readback);
   const afterHash = await hashPage(readback);
   const changed = Object.keys(input.fields).filter(key => JSON.stringify(before[key as keyof ResourceFields]) !== JSON.stringify(after[key as keyof ResourceFields]));
+  if (choice !== undefined) changed.push('websiteVisibility');
   await notion.log(logProperties({ ...input, action: 'saved', beforeHash, afterHash, summary: changed.join(', ') || 'No field changes' }));
   return { id: input.id, reviewStatus: 'Under Review', hash: afterHash, fields: after, submitted: false };
 }
@@ -112,6 +155,7 @@ export async function submitResource(input: BaseInput & { expectedHash: string }
   const notion = await checkedClient(input);
   const page = await notion.page(input.id);
   if (reviewStatus(page) !== 'Under Review') throw new Error('resource is not under review');
+  requireVisibility(page);
   const hash = await hashPage(page);
   if (input.expectedHash !== hash) throw new Error('proposal hash mismatch');
   const at = new Date().toISOString();
@@ -174,7 +218,7 @@ export async function approveResource(input: BaseInput & { expectedHash: string;
   if (input.actor.role === 'editor') throw new Error('approver role required');
   const notion = await checkedClient(input);
   const initial = await notion.page(input.id);
-  if (!['Public', 'Unlisted'].includes(websiteVisibility(initial))) throw new Error('approved resources must be Public or Unlisted');
+  requireVisibility(initial);
   const submitted = submissionMetadata(initial);
   if (submitted.email === input.actor.email.toLowerCase()) {
     if (input.actor.role !== 'admin') throw new Error('self-approval is not allowed');

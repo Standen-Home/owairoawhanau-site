@@ -3,6 +3,15 @@ import { approveResource, approveUnpublish, requestChanges, submitResource } fro
 import { createApp } from '../src/app';
 import type { Env } from '../src/types';
 
+import { VisibilityClaim } from '../src/index';
+
+function claims() {
+  const values = new Map<string, string>();
+  const storage = { transaction: (fn: Function) => fn({ get: values.get.bind(values), put: values.set.bind(values), delete: values.delete.bind(values) }) };
+  const object = new VisibilityClaim({ storage } as unknown as DurableObjectState);
+  return { idFromName: (id: string) => id, get: () => ({ fetch: (url: string, init: RequestInit) => object.fetch(new Request(url, init)) }) } as unknown as DurableObjectNamespace;
+}
+
 const baseEnv: Env = {
   APP_ORIGIN: 'https://editor.example.com', ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com', ACCESS_AUD: 'aud',
   NOTION_API_TOKEN: 'notion-super-secret', ROLE_CONFIG_JSON: JSON.stringify({ editor: ['editor@example.com'], approver: ['reviewer@example.com'], admin: ['admin@example.com'] }),
@@ -18,6 +27,75 @@ function save(fetcher: typeof fetch, env = baseEnv, values: unknown = fields) {
     method: 'PATCH', headers, body: JSON.stringify({ fields: values }),
   }), env);
 }
+
+function write(fetcher: typeof fetch, body: unknown, action = '', user = 'admin') {
+  return createApp({ fetcher }).fetch(new Request(`${baseEnv.APP_ORIGIN}/api/resources/page-1${action}`, {
+    method: action ? 'POST' : 'PATCH', headers: { ...headers, 'X-Local-Test-Email': `${user}@example.com` }, body: JSON.stringify(body),
+  }), baseEnv);
+}
+
+it.each(['/submit', '/approve'])('explains missing visibility before %s without writing', async action => {
+  const fake = fixture();
+  Object.assign(fake.page.properties, { 'Website Visibility': { select: null }, Public: { checkbox: true } });
+  const { hash } = await (await save(fake.fetcher)).json() as { hash: string };
+  Object.assign(fake.page.properties, {
+    'Submitted Hash': { rich_text: [{ plain_text: hash }] }, 'Submitted By Email': { email: 'editor@example.com' },
+    'Submitted At': { date: { start: '2026-12-28' } },
+  });
+  const result = await write(fake.fetcher, { expectedHash: hash }, action);
+  expect(await result.text()).toMatch(/admin.*Website Visibility.*save.*resubmit/i);
+  expect(result.status).toBe(400);
+  expect(fake.logs).toHaveLength(1);
+  expect(fake.transitions).toHaveLength(1);
+});
+
+it.each(['Public', 'Unlisted'])('lets only admins initialise blank visibility as %s', async websiteVisibility => {
+  const fake = fixture('select');
+  const body = { fields, websiteVisibility };
+  expect((await write(fake.fetcher, body)).status).toBe(400);
+  Object.assign(fake.page.properties, { 'Website Visibility': { select: null } });
+  expect((await write(fake.fetcher, body, '', 'editor')).status).toBe(403);
+  expect((await write(fake.fetcher, { fields, websiteVisibility: 'Draft' })).status).toBe(400);
+  expect(fake.transitions).toHaveLength(0);
+  const saved = await write(fake.fetcher, body);
+  expect(saved.status).toBe(200);
+  expect(fake.page.properties['Website Visibility'].select.name).toBe(websiteVisibility);
+  expect(fake.transitions).toHaveLength(1);
+  expect(JSON.stringify(fake.logs)).toContain('websiteVisibility');
+  const { hash } = await saved.json() as { hash: string };
+  expect((await write(fake.fetcher, { expectedHash: hash }, '/submit')).status).toBe(200);
+  expect((await write(fake.fetcher, { expectedHash: hash, reason: 'Checked' }, '/approve')).status).toBe(200);
+});
+
+it('prevents competing initial choices across independent apps', async () => {
+  const fake = fixture('select');
+  Object.assign(fake.page.properties, { 'Website Visibility': { select: null } });
+  let resume!: () => void, notify!: () => void;
+  const paused = new Promise<void>(resolve => { notify = resolve; });
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  const first = write(async (url, init) => {
+    if (init?.method === 'PATCH') { notify(); await gate; }
+    return fake.fetcher(url, init);
+  }, { fields, websiteVisibility: 'Unlisted' });
+  await paused;
+  const second = await write(fake.fetcher, { fields, websiteVisibility: 'Public' });
+  resume();
+  expect((await first).status).toBe(200);
+  expect(second.status).toBe(409);
+  expect(fake.transitions).toHaveLength(1);
+  expect(fake.page.properties['Website Visibility'].select.name).toBe('Unlisted');
+});
+
+it.each([429, 502])('releases only a definitely rejected initial PATCH (%s)', async status => {
+  const fake = fixture('select');
+  Object.assign(fake.page.properties, { 'Website Visibility': { select: null } });
+  const result = await write(async (url, init) => init?.method === 'PATCH'
+    ? new Response(null, { status }) : fake.fetcher(url, init), { fields, websiteVisibility: 'Public' });
+  expect(result.status).toBe(502);
+  const retry = await write(fake.fetcher, { fields, websiteVisibility: 'Unlisted' });
+  expect(retry.status).toBe(status === 429 ? 200 : 409);
+  expect(fake.transitions).toHaveLength(status === 429 ? 1 : 0);
+});
 
 it('blocks missing log configuration without calling Notion', async () => {
   const fetcher = vi.fn<typeof fetch>();
@@ -47,6 +125,7 @@ it('replays completed writes without touching the Resource', async () => {
 });
 
 function fixture(type = 'status', logStatus = 200, patchStatus = 200) {
+  baseEnv.VISIBILITY_CLAIMS = claims();
   const schema = { properties: {
   Name: { type: 'title' }, 'English Title': { type: 'rich_text' }, Summary: { type: 'rich_text' },
   'Website Description': { type: 'rich_text' }, Keywords: { type: 'rich_text' }, Tags: { type: 'multi_select' },
@@ -55,7 +134,7 @@ function fixture(type = 'status', logStatus = 200, patchStatus = 200) {
   'Website Path': { type: 'rich_text' }, 'Website Slug': { type: 'rich_text' },
   Featured: { type: 'checkbox' }, 'Display Order': { type: 'number' },
 } };
-  const page = { parent: { data_source_id: 'resource-ds' }, properties: {
+  const page = { id: 'page-1', parent: { data_source_id: 'resource-ds' }, properties: {
     'Review Status': { [type]: null }, 'Website Visibility': { select: { name: 'Public' } },
   } };
   const transitions: unknown[] = [];
