@@ -29,7 +29,8 @@ describe('phone-first editor UI', () => {
   });
 
   it('binds retry keys and save confirmations to the submitted body', () => {
-    expect(html).toContain('/app.js?v=visibility2');
+    expect(html).toContain('/app.js?v=open1');
+    expect(script).toContain('?view=edit');
     expect(html).toContain('id="visibility-wrap" hidden');
     expect(html).toContain('value="Unlisted"');
     expect(script).toContain('retry?.body !== options.body');

@@ -76,6 +76,36 @@ describe('HTTP API guardrails', () => {
     expect(result.headers.has('access-control-allow-origin')).toBe(false);
   });
 
+  it('opens edit without a GitHub comparison', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response(page));
+    const result = await createApp({ fetcher }).fetch(request('/api/resources/page-1?view=edit'), { ...baseEnv, GITHUB_OWNER: 'owner', GITHUB_REPO: 'repo' });
+    expect(result.status).toBe(200);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(await result.json()).toMatchObject({ fields: { name: 'Kōrero' } });
+  });
+
+  it('opens review from public GitHub without leaking credentials on API failure', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response(page))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(new Response('---\ntitle: "Approved"\n---\nText'));
+    const result = await createApp({ fetcher }).fetch(request('/api/resources/page-1'), { ...baseEnv, GITHUB_OWNER: 'Standen-Home', GITHUB_REPO: 'owairoawhanau-site', GITHUB_TOKEN: crypto.randomUUID() });
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ approved: { name: 'Approved' } });
+    expect(fetcher.mock.calls[2][0]).toBe('https://raw.githubusercontent.com/Standen-Home/owairoawhanau-site/main/_resources/korero.md');
+    expect(new Headers(fetcher.mock.calls[2][1]?.headers).has('Authorization')).toBe(false);
+  });
+
+  it('distinguishes Notion failure from unavailable comparison without exposing upstream details', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockRejectedValueOnce(new Error('private'))
+      .mockResolvedValueOnce(response(page)).mockRejectedValue(new Error('private'));
+    const app = createApp({ fetcher });
+    for (const source of ['Notion', 'GitHub']) {
+      const result = await app.fetch(request('/api/resources/page-1'), { ...baseEnv, GITHUB_OWNER: 'Standen-Home', GITHUB_REPO: 'owairoawhanau-site' });
+      expect(result.status).toBe(502);
+      expect(await result.text()).toContain(source);
+    }
+  });
+
   it('returns the actual approved GitHub snapshot beside the proposed Notion fields', async () => {
     const approved = `---\nlayout: resource\ntitle: "Old title"\ntitle_en: "Old English"\nslug: "korero"\ntags:\n  - "Tikanga"\nsummary: "Old summary"\nseo_description: "Old search text"\nkeywords: "old, words"\nfeatured: false\nwebsite_visibility: "Public"\norder: 7\n---\nOld body\n`;
     const fetcher = vi.fn<typeof fetch>()

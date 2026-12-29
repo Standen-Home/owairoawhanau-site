@@ -107,9 +107,17 @@ async function approvedSnapshot(page: any, env: Env, fetcher: typeof fetch) {
     return null;
   }
   const url = `https://api.github.com/repos/${env.GITHUB_OWNER}/${env.GITHUB_REPO}/contents/_resources/${path.split('/').map(encodeURIComponent).join('/')}?ref=main`;
-  const response = await fetcher(url, { headers: { Accept: 'application/vnd.github.raw+json', 'User-Agent': 'owairoa-resource-editor', ...(env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}) } });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`approved comparison failed (${response.status})`);
+  const publicSite = `${env.GITHUB_OWNER}/${env.GITHUB_REPO}`.toLowerCase() === 'standen-home/owairoawhanau-site';
+  const requestSnapshot = () => fetcher(url, { headers: { Accept: 'application/vnd.github.raw+json', 'User-Agent': 'owairoa-resource-editor', ...(env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}) } });
+  let response = await requestSnapshot().catch(() => null);
+  if (!response?.ok && publicSite) {
+    // Only this public repository; never forward auth headers to the raw host.
+    const file = path.split('/').map(encodeURIComponent).join('/');
+    const raw = await fetcher(`https://raw.githubusercontent.com/Standen-Home/owairoawhanau-site/main/_resources/${file}`, { redirect: 'error', cache: 'no-store' });
+    if (response?.status === 404 && raw.status === 404) return null;
+    response = raw;
+  } else if (response?.status === 404) return null;
+  if (!response?.ok) throw new Error('approved comparison failed');
   return parseApprovedResource(await response.text());
 }
 
@@ -171,9 +179,15 @@ export function createApp(dependencies: Dependencies = {}): App {
 
     const detail = url.pathname.match(/^\/api\/resources\/([^/]+)$/);
     if (request.method === 'GET' && detail) {
-      const page = await notion.page(decodeURIComponent(detail[1]));
+      let page;
+      try { page = await notion.page(decodeURIComponent(detail[1])); }
+      catch { return error('Notion could not load this resource. Refresh the resource list and try again.', 502); }
       const proposed = managedFields(page);
-      const approved = await approvedSnapshot(page, env, fetcher);
+      let approved = null;
+      if (url.searchParams.get('view') !== 'edit') {
+        try { approved = await approvedSnapshot(page, env, fetcher); }
+        catch { return error('GitHub could not load the website comparison. Retry Review later. You can still open Edit.', 502); }
+      }
       const proposedRevision = publicationRevision(page);
       if (approved) approved.websitePath = resourceMetadata(page).path;
       const changedFields = approved ? Object.keys(proposedRevision).filter(key => JSON.stringify(proposedRevision[key as keyof typeof proposedRevision]) !== JSON.stringify(approved[key as keyof typeof approved])) : Object.keys(proposedRevision);
