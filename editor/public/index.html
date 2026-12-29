@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light">
   <title>Rauemi editor</title>
   <link rel="stylesheet" href="/styles.css?v=visibility1">
-  <script src="/app.js?v=visibility1" type="module"></script>
+  <script src="/app.js?v=visibility2" type="module"></script>
 </head>
 <body>
   <header><div><strong>Rauemi</strong><span>Resource editor</span></div><nav>
@@ -37,6 +37,7 @@
       <button class="back" type="button" data-go="list">← Back to resources</button>
       <h1 id="edit-title">Edit resource</h1>
       <form id="resource-form">
+        <p id="saved-visibility" hidden aria-live="polite"></p>
         <div id="visibility-wrap" hidden>
           <label>Website Visibility<select id="visibility" disabled>
             <option value="">Choose before submitting</option>
@@ -65,7 +66,7 @@
         <h2 id="comparison-title">Review changes</h2>
         <div class="comparison-grid"><section><h3>Current website version</h3><pre id="current-version"></pre></section><section><h3>Proposed changes</h3><pre id="proposed-version"></pre></section></div>
         <label>Review comment<textarea id="review-comment" rows="4" placeholder="Required when requesting changes"></textarea></label>
-        <label id="approval-reason-wrap" hidden>Reason for approving your own change<textarea id="approval-reason" rows="3"></textarea></label>
+        <label id="approval-reason-wrap" hidden>You submitted this proposal. A reason is required to approve your own change.<textarea id="approval-reason" rows="3"></textarea></label>
         <div class="sticky-actions"><span id="review-action-state" class="state" aria-live="polite"></span><button class="secondary danger" id="request-changes" type="button">Request changes</button><button id="approve" type="button">Approve</button></div>
       </article>
     </section>

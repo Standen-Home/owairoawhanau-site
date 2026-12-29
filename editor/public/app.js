@@ -121,7 +121,11 @@ async function load() {
 }
 const visibility = document.querySelector('#visibility');
 const visibilityWrap = document.querySelector('#visibility-wrap');
-function showChoice(show) {
+const savedVisibility = document.querySelector('#saved-visibility');
+function renderVisibility(value) {
+  savedVisibility.hidden = !value;
+  savedVisibility.textContent = value ? `Saved proposal visibility: ${value}` : '';
+  const show = actor?.role === 'admin' && value === '';
   visibilityWrap.hidden = !show;
   visibility.disabled = !show;
   visibility.value = '';
@@ -130,7 +134,7 @@ function draftBody() {
   const choice = !visibilityWrap.hidden && visibility.value;
   return JSON.stringify({ fields: fields(), ...(choice ? { websiteVisibility: choice } : {}) });
 }
-async function openResource(id){current=null;confirmedBody=null;showChoice(false);saveState.textContent='Loading…';show('edit');try{const data=await api(`/api/resources/${encodeURIComponent(id)}`);current=data;for(const [name,value] of Object.entries(data.fields)){const control=form.elements.namedItem(name);if(control)control.value=Array.isArray(value)?value.join(', '):value;}currentHash=data.hash;showChoice(actor?.role === 'admin' && data.proposed?.websiteVisibility === '');confirmedBody=draftBody();saveState.textContent='No unsaved changes';}catch(error){saveState.textContent=`Could not load this resource. ${error.message}`;}}
+async function openResource(id){current=null;confirmedBody=null;renderVisibility();saveState.textContent='Loading…';show('edit');try{const data=await api(`/api/resources/${encodeURIComponent(id)}`);current=data;for(const [name,value] of Object.entries(data.fields)){const control=form.elements.namedItem(name);if(control)control.value=Array.isArray(value)?value.join(', '):value;}currentHash=data.hash;renderVisibility(data.proposed?.websiteVisibility);confirmedBody=draftBody();saveState.textContent='No unsaved changes';}catch(error){saveState.textContent=`Could not load this resource. ${error.message}`;}}
 const fields=()=>({name:form.name.value,englishTitle:form.englishTitle.value,summary:form.summary.value,websiteDescription:form.websiteDescription.value,keywords:form.keywords.value,tags:form.tags.value.split(',').map(v=>v.trim()).filter(Boolean),websiteBodyMarkdown:form.websiteBodyMarkdown.value});
 let confirmedBody = null;
 form.addEventListener('input',()=>saveState.textContent='Unsaved changes');
@@ -155,7 +159,8 @@ form.addEventListener('submit', async event => {
     const result = await api(`/api/resources/${encodeURIComponent(resource.id)}`, { method: 'PATCH', body });
     if (resource !== current) return;
     const edited = body !== draftBody();
-    if (JSON.parse(body).websiteVisibility) showChoice(false);
+    const choice = JSON.parse(body).websiteVisibility;
+    if (choice) renderVisibility(choice);
     if (edited) {
       saveState.textContent = 'Unsaved changes';
       return;
@@ -197,7 +202,30 @@ submitButton.addEventListener('click', async () => {
 });
 document.querySelector('#search').addEventListener('input',event=>{const q=event.target.value.toLocaleLowerCase();renderCards(resources.filter(item=>`${item.name} ${item.englishTitle} ${item.summary}`.toLocaleLowerCase().includes(q)));});
 function renderReview(){const queue=resources.filter(item=>item.reviewStatus==='Under Review'&&item.submitted);document.querySelector('#review-state').textContent=queue.length?`${queue.length} awaiting review`:'Nothing is waiting for review';reviewList.innerHTML=queue.map(item=>`<article class="card"><h2>${escape(item.name)}</h2><p>${escape(item.summary)}</p><button type="button" data-review="${escape(item.id)}">Review changes</button></article>`).join('');reviewList.querySelectorAll('[data-review]').forEach(button=>button.addEventListener('click',()=>openReview(button.dataset.review)));}
-async function openReview(id){try{const data=await api(`/api/resources/${encodeURIComponent(id)}`);current=data;currentHash=data.hash;reviewList.hidden=true;document.querySelector('#comparison').hidden=false;document.querySelector('#comparison-title').textContent=data.fields.name||'Review changes';document.querySelector('#proposed-version').textContent=format(data.proposed);document.querySelector('#current-version').textContent=data.approved?format(data.approved):'This resource has no approved website version yet.';document.querySelector('#approval-reason-wrap').hidden=actor?.role!=='admin';}catch(error){document.querySelector('#review-state').textContent=`Could not open this proposal. ${error.message}`;}}
+async function openReview(id) {
+  try {
+    const data = await api(`/api/resources/${encodeURIComponent(id)}`);
+    current = data;
+    currentHash = data.hash;
+    reviewList.hidden = true;
+    document.querySelector('#comparison').hidden = false;
+    document.querySelector('#comparison-title').textContent = data.fields.name || 'Review changes';
+    document.querySelector('#proposed-version').textContent = formatVersion('Proposed', data.proposed);
+    document.querySelector('#current-version').textContent = data.approved
+      ? formatVersion('Current website', data.approved) : 'This resource has no approved website version yet.';
+    document.querySelector('#review-action-state').textContent = '';
+    document.querySelector('#approval-reason').value = '';
+    document.querySelector('#review-comment').value = '';
+    const selfApproval = actor?.role === 'admin' && actor.email &&
+      actor.email.toLowerCase() === data.submission?.email?.toLowerCase();
+    document.querySelector('#approval-reason-wrap').hidden = !selfApproval;
+  } catch (error) {
+    document.querySelector('#review-state').textContent = `Could not open this proposal. ${error.message}`;
+  }
+}
+function formatVersion(label, { websiteVisibility, ...details }) {
+  return `${label} visibility: ${websiteVisibility || 'Not set'}\n\n${format(details)}`;
+}
 const format=value=>Object.entries(value).map(([name,text])=>`${name.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase())}\n${Array.isArray(text)?text.join(', '):text||'—'}`).join('\n\n');
 document.querySelector('#close-comparison').addEventListener('click',()=>{document.querySelector('#comparison').hidden=true;reviewList.hidden=false;});
 async function decision(action,payload){const state=document.querySelector('#review-action-state');state.textContent='Saving decision…';try{await api(`/api/resources/${encodeURIComponent(current.id)}/${action}`,{method:'POST',body:JSON.stringify(payload)});state.textContent=action==='approve'?'Approved':'Changes requested';document.querySelector('#comparison').hidden=true;reviewList.hidden=false;await load();renderReview();}catch(error){state.textContent=`Could not save the decision. ${error.message}`;}}

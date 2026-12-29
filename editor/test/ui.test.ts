@@ -29,7 +29,7 @@ describe('phone-first editor UI', () => {
   });
 
   it('binds retry keys and save confirmations to the submitted body', () => {
-    expect(html).toContain('/app.js?v=visibility1');
+    expect(html).toContain('/app.js?v=visibility2');
     expect(html).toContain('id="visibility-wrap" hidden');
     expect(html).toContain('value="Unlisted"');
     expect(script).toContain('retry?.body !== options.body');
@@ -39,7 +39,7 @@ describe('phone-first editor UI', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  async function editor(role = 'editor', websiteVisibility = 'Public') {
+  async function editor(role = 'editor', websiteVisibility = 'Public', submitter = 'me@example.org') {
     function element() {
       const listeners = new Map<string, (event: Event) => unknown>();
       return {
@@ -48,24 +48,34 @@ describe('phone-first editor UI', () => {
         fire: (type: string) => listeners.get(type)!(new Event(type, { cancelable: true })),
       };
     }
+    const queue = { ...element(), dataset: { go: 'review' } };
+    const proposal = { ...element(), dataset: { review: 'r' } };
+    const proposed = element(), current = element(), action = element(), approve = element(), close = element();
+    const reason = { value: '' }, comment = { value: '' }, reasonWrap = { hidden: true };
     const edit = { ...element(), dataset: { edit: 'r' } };
     const controls = Object.fromEntries(Array.from(html.matchAll(/<(?:input|textarea) name="(\w+)"/g),
       ([, name]) => [name, { value: '' }]));
     const form = { ...element(), ...controls, elements: { namedItem: (name: string) => controls[name] } };
     const save = element(), submit = element(), state = element();
     const visibility = { ...element(), value: '' }, wrap = { hidden: true };
+    const saved = { ...element(), hidden: true };
     const nodes: Record<string, unknown> = {
-      '#visibility': visibility, '#visibility-wrap': wrap,
+      '#saved-visibility': saved, '#visibility': visibility, '#visibility-wrap': wrap,
+      '#review-list': { ...element(), querySelectorAll: () => [proposal] },
+      '#current-version': current, '#proposed-version': proposed, '#review-action-state': action,
+      '#approval-reason': reason, '#approval-reason-wrap': reasonWrap, '#review-comment': comment,
+      '#approve': approve, '#close-comparison': close,
       '#resource-form': form, '#save': save, '#submit': submit, '#save-state': state,
     };
     vi.stubGlobal('window', element());
-    vi.stubGlobal('document', { querySelectorAll: () => [], querySelector: (s: string) => nodes[s] ?? element() });
+    vi.stubGlobal('document', { querySelectorAll: (s: string) => s === '[data-go]' ? [queue] : [], querySelector: (s: string) => nodes[s] ?? element() });
     const writes: RequestInit[] = [];
     let resolve!: (response: Response) => void, reject!: (error: Error) => void;
     vi.stubGlobal('fetch', (path: string, options: RequestInit) => {
       if (!options.body) return Response.json(path === '/api/resources'
-        ? { resources: [{ id: 'r' }], actor: { role } }
-        : { id: 'r', fields: { name: 'Original' }, proposed: { websiteVisibility }, hash: 'original' });
+        ? { resources: [{ id: 'r', reviewStatus: 'Under Review', submitted: true }], actor: { role, email: 'Me@example.org' } }
+        : { id: 'r', fields: { name: 'Original' }, proposed: { websiteVisibility }, hash: 'original',
+            approved: { websiteVisibility: 'Unlisted' }, submission: { email: submitter } });
       writes.push(options);
       return new Promise<Response>((ok, fail) => { resolve = ok; reject = fail; });
     });
@@ -74,12 +84,77 @@ describe('phone-first editor UI', () => {
     await import('../public/app.js');
     await edit.fire('click');
     return {
-      writes, state, controls, visibility, wrap, buttons: () => [save.disabled, submit.disabled],
+      current, proposed, action, reason, comment, reasonWrap,
+      openReview() { queue.fire('click'); return proposal.fire('click'); },
+      approve: () => approve.fire('click'), close: () => close.fire('click'),
+      writes, state, saved, controls, visibility, wrap, buttons: () => [save.disabled, submit.disabled],
       change(name: string) { controls.name.value = name; form.fire('input'); },
       save: () => form.fire('submit'), review: () => submit.fire('click'),
       succeed: (hash: string) => resolve(Response.json({ hash })), fail: () => reject(new Error('offline')),
     };
   }
+
+  it.each([['admin', 'Public'], ['editor', 'Unlisted'], ['admin', 'Draft']])(
+    'shows the saved proposal read-only on reopen for %s (%s)', async (role, value) => {
+      const ui = await editor(role, value);
+      expect(ui.saved.textContent).toBe(`Saved proposal visibility: ${value}`);
+      expect(ui.saved.hidden).toBe(false);
+      expect(ui.visibility.disabled).toBe(true);
+    });
+
+  it('shows only a confirmed choice, even if the draft changes during save', async () => {
+    const ui = await editor('admin', '');
+    ui.visibility.value = 'Public';
+    const first = ui.save();
+    expect(ui.saved.hidden).toBe(true);
+    ui.fail();
+    await first;
+    expect(ui.saved.hidden).toBe(true);
+    expect(ui.visibility.value).toBe('Public');
+    const retry = ui.save();
+    ui.change('Newer');
+    ui.succeed('confirmed');
+    await retry;
+    expect(ui.saved.textContent).toBe('Saved proposal visibility: Public');
+    expect(ui.saved.hidden).toBe(false);
+    expect(ui.state.textContent).toBe('Unsaved changes');
+    ui.review();
+    expect(ui.writes).toHaveLength(2);
+  });
+
+  it('distinguishes the proposal from current website visibility in review', async () => {
+    const ui = await editor('admin');
+    await ui.openReview();
+    expect(ui.proposed.textContent).toContain('Proposed visibility: Public');
+    expect(ui.current.textContent).toContain('Current website visibility: Unlisted');
+  });
+
+  it('clears failed decisions and notes when opening a fresh review', async () => {
+    const ui = await editor('admin');
+    await ui.openReview();
+    ui.reason.value = 'Old reason';
+    ui.comment.value = 'Old comment';
+    const decision = ui.approve();
+    ui.fail();
+    await decision;
+    expect(ui.action.textContent).toContain('Could not save');
+    expect(ui.reason.value).toBe('Old reason');
+    ui.close();
+    await ui.openReview();
+    expect(ui.action.textContent).toBe('');
+    expect(ui.reason.value).toBe('');
+    expect(ui.comment.value).toBe('');
+  });
+
+  it('explains the required reason only for admins reviewing their own submission', async () => {
+    const other = await editor('admin', 'Public', 'other@example.org');
+    await other.openReview();
+    expect(other.reasonWrap.hidden).toBe(true);
+    const own = await editor('admin');
+    await own.openReview();
+    expect(own.reasonWrap.hidden).toBe(false);
+    expect(html).toContain('You submitted this proposal. A reason is required to approve your own change.');
+  });
 
   it('sends an explicit admin choice only once and requires a new submission', async () => {
     const ui = await editor('admin', '');
@@ -101,6 +176,7 @@ describe('phone-first editor UI', () => {
     expect(JSON.parse(String(ui.writes[2].body))).not.toHaveProperty('websiteVisibility');
     ui.succeed('updated');
     await again;
+    expect(ui.saved.textContent).toBe('Saved proposal visibility: Unlisted');
   });
 
   it.each([['editor', ''], ['admin', 'Public']])('hides initial visibility for %s with %s', async (role, value) => {
