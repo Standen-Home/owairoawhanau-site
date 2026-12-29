@@ -5,12 +5,27 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Rauemi editor</title>
-  <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" type="module"></script>
+  <link rel="stylesheet" href="/styles.css?v=catalog1">
+  <script src="/app.js?v=save4" type="module"></script>
 </head>
 <body>
-  <header><div><strong>Rauemi</strong><span>Resource editor</span></div><nav><button type="button" data-go="list">Resources</button><button type="button" data-go="review">Review queue</button></nav></header>
+  <header><div><strong>Rauemi</strong><span>Resource editor</span></div><nav>
+    <button type="button" data-go="list">Resources</button>
+    <button type="button" data-go="review">Review queue</button>
+    <button type="button" data-go="waiata" hidden>Waiata</button>
+    <button type="button" data-go="groups" hidden>Groups</button>
+  </nav></header>
   <main>
+    <section data-screen="catalog" class="screen" aria-labelledby="catalog-title">
+      <h1 id="catalog-title"></h1>
+      <label>Search names and related names<input id="catalog-search" type="search" autocomplete="off"></label>
+      <p id="catalog-state" class="state" role="status"></p>
+      <div id="catalog-list" class="cards"></div>
+      <div id="catalog-pages" hidden>
+        <button type="button" id="previous">Previous</button>
+        <button type="button" id="next">Next</button>
+      </div>
+    </section>
     <section data-screen="list" class="screen active" aria-labelledby="list-title">
       <h1 id="list-title">Resources</h1>
       <label>Search resources<input id="search" type="search" autocomplete="off" placeholder="Search by name"></label>

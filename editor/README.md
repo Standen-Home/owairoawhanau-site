@@ -32,7 +32,7 @@ Set non-secret vars in `wrangler.toml`, the Cloudflare dashboard, or deployment 
 - `APP_ORIGIN` — exact editor origin, with no trailing slash
 - `ACCESS_TEAM_DOMAIN`
 - `ACCESS_AUD`
-- `NOTION_VERSION` — `2026-12-01`
+- `NOTION_VERSION` — `2026-03-11` (full properties for list and review queries; verify fields, not just counts, before changing).
 - `NOTION_RESOURCE_DATA_SOURCE_ID`
 - `NOTION_EDIT_LOG_DATA_SOURCE_ID`
 - `PUBLIC_SITE_BASE_URL`
@@ -53,9 +53,11 @@ npx wrangler secret put GITHUB_TOKEN
 
 ## Required Notion schema
 
-The Resource data source must have: `Name` (title); `English Title`, `Summary`, `Website Description`, `Keywords`, `Website Body Markdown`, `Website Path`, `Website Slug`, and `Submitted Hash` (rich text); `Tags` (multi-select); `Website Visibility` (select); `Review Status` (status); `Featured` (checkbox); `Display Order` (number); `Submitted By Email` (email); and `Submitted At` (date). The submitted SHA-256 hash covers every publishable field, including path, slug, visibility, featured state, and display order. The importer independently recalculates this hash and refuses to publish any terminal approval whose stored hash does not match.
+The Resource data source must have: `Name` (title); `English Title`, `Summary`, `Website Description`, `Keywords`, `Website Body Markdown`, `Website Path`, `Website Slug`, and `Submitted Hash` (rich text); `Tags` (multi-select); `Website Visibility` (select); `Review Status` (select or status); `Featured` (checkbox); `Display Order` (number); `Submitted By Email` (email); and `Submitted At` (date). The submitted SHA-256 hash covers every publishable field, including path, slug, visibility, featured state, and display order. The importer independently recalculates this hash and refuses to publish any terminal approval whose stored hash does not match.
 
-Review options are `Draft`, `Under Review`, `Changes Requested`, `Approval in Progress`, `Approved`, and `Approved for Unpublishing`. `Approval in Progress` is a short server-owned lock; importers freeze the prior approved output while it is present. Visibility options are `Public`, `Unlisted`, and `Draft`.
+The live `Review Status` is a select; legacy status properties are also accepted. Review options are `Draft`, `Under Review`, `Changes Requested`, `Approval in Progress`, `Approved`, and `Approved for Unpublishing`. `Approval in Progress` is a short server-owned lock; importers freeze the prior approved output while it is present. Visibility options are `Public`, `Unlisted`, and `Draft`. Verify each existing record's visibility and review state before publishing. Do not use `--push-existing` to initialise approval data.
+
+Share the Website Editing Log with the same internal connection as Waiata Resources. It needs read and insert permissions on the log, and read and update on Resources. Never share the log publicly: it contains actor emails. Keep access to its parent page restricted. The Worker checks the log before saving, so resource listing alone cannot establish write readiness.
 
 The Editing Log data source must accept: `Action` (title), `Resource` (relation to Resource), `Actor Email` (email), `Actor Role` (select), `Timestamp` (date), and `Before Hash`, `After Hash`, `Change Summary`, `Comment`, `Idempotency Key`, and `Request ID` (rich text). The log is append-only for the Worker integration.
 

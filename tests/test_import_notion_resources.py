@@ -11,8 +11,21 @@ spec.loader.exec_module(resources)
 
 
 class NotionResourceTests(unittest.TestCase):
-    def test_uses_current_notion_api_version(self):
-        self.assertEqual(resources.NOTION_VERSION, "2026-12-01")
+    def test_full_property_query_version_matches_editor(self):
+        # 2026-12-01 returns only Name for the unfiltered list endpoint.
+        self.assertEqual(resources.NOTION_VERSION, "2026-03-11")
+        config = (Path(__file__).resolve().parents[1] / 'editor/wrangler.toml').read_text()
+        self.assertIn(f'NOTION_VERSION = "{resources.NOTION_VERSION}"', config)
+
+    def test_review_select_is_supported_but_plain_text_is_rejected(self):
+        from unittest.mock import patch
+        props = {key: {'type': kind} for key, kind in resources.RESOURCE_SCHEMA.items()}
+        with patch.object(resources, 'notion_request', return_value={'properties': props}):
+            props['Review Status']['type'] = 'select'
+            resources.validate_live_schema('test')
+            props['Review Status']['type'] = 'rich_text'
+            with self.assertRaisesRegex(ValueError, 'Review Status'):
+                resources.validate_live_schema('test')
 
     def test_missing_review_status_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "missing Review Status"):

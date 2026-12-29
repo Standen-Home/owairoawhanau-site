@@ -94,17 +94,18 @@ describe('HTTP API guardrails', () => {
 
   it('replays the first completed response for a duplicate idempotency key', async () => {
     const schema = { properties: { Name: { type: 'title' }, 'English Title': { type: 'rich_text' }, Summary: { type: 'rich_text' }, 'Website Description': { type: 'rich_text' }, Keywords: { type: 'rich_text' }, Tags: { type: 'multi_select' }, 'Website Body Markdown': { type: 'rich_text' }, 'Review Status': { type: 'status' }, 'Website Visibility': { type: 'select' }, 'Submitted Hash': { type: 'rich_text' }, 'Submitted By Email': { type: 'email' }, 'Submitted At': { type: 'date' }, 'Website Path': { type: 'rich_text' }, 'Website Slug': { type: 'rich_text' }, Featured: { type: 'checkbox' }, 'Display Order': { type: 'number' } } };
+    Object.assign(page.properties, { 'Submitted Hash': { rich_text: [] }, 'Submitted By Email': { email: null }, 'Submitted At': { date: null } });
     const draft = structuredClone(page); draft.properties['Review Status'].status.name = 'Draft';
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(response({ results: [] }))
       .mockResolvedValueOnce(response(schema)).mockResolvedValueOnce(response(draft)).mockResolvedValueOnce(response({}))
-      .mockResolvedValueOnce(response(page)).mockResolvedValueOnce(response({})).mockResolvedValueOnce(response(page)).mockResolvedValueOnce(response({ id: 'log' }));
+      .mockResolvedValueOnce(response(page)).mockResolvedValueOnce(response({ id: 'log' }));
     const app = createApp({ fetcher });
     const fields = { name: 'Kōrero', englishTitle: 'Talk', summary: 'Tēnā koutou', websiteDescription: '', keywords: '', tags: ['Tikanga'], websiteBodyMarkdown: '# Kōrero' };
     const first = await app.fetch(request('/api/resources/page-1', { method: 'PATCH', body: JSON.stringify({ fields }) }), baseEnv);
     const second = await app.fetch(request('/api/resources/page-1', { method: 'PATCH', body: JSON.stringify({ fields }) }), baseEnv);
     expect(first.status).toBe(200); expect(second.status).toBe(200);
     expect(await second.text()).toBe(await first.text());
-    expect(fetcher).toHaveBeenCalledTimes(8);
+    expect(fetcher).toHaveBeenCalledTimes(6);
   });
 });

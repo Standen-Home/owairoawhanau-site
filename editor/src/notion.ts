@@ -2,7 +2,9 @@ import type { Env, ResourceFields } from './types';
 
 const API = 'https://api.notion.com/v1';
 
-export class NotionError extends Error {}
+export class NotionError extends Error {
+  constructor(message: string, readonly status = 502) { super(message); }
+}
 
 export class NotionClient {
   constructor(private env: Env, private fetcher: typeof fetch = fetch) {}
@@ -19,7 +21,13 @@ export class NotionClient {
         ...(init.headers ?? {}),
       },
     });
-    if (!response.ok) throw new NotionError(`Notion request failed (${response.status})`);
+    if (!response.ok) {
+      const message = response.status === 403 ? 'Check Notion Resource permissions for the integration'
+        : response.status === 401 ? 'Check Notion integration credentials'
+        : response.status === 404 ? 'Notion Resource not found or not shared with the integration'
+        : `Notion request failed (${response.status})`;
+      throw new NotionError(message, response.status);
+    }
     return response.json();
   }
 
@@ -38,8 +46,24 @@ export class NotionClient {
     for (const page of result?.results ?? []) this.assertResourcePage(page);
     return result;
   }
-  queryLogs(payload: Record<string, unknown> = {}) {
-    return this.request(`data_sources/${this.env.NOTION_EDIT_LOG_DATA_SOURCE_ID}/query`, { method: 'POST', body: JSON.stringify(payload) });
+  requireEditLog() {
+    const id = this.env.NOTION_EDIT_LOG_DATA_SOURCE_ID?.trim();
+    if (!id) throw new NotionError('Notion edit log is not configured', 503);
+    return id;
+  }
+  async queryLogs(payload: Record<string, unknown> = {}) {
+    const id = this.requireEditLog();
+    try {
+      const result = await this.request(`data_sources/${encodeURIComponent(id)}/query`, { method: 'POST', body: JSON.stringify(payload) });
+      if (Array.isArray(result?.results)) return result;
+    } catch (caught) {
+      if (caught instanceof NotionError) {
+        if (caught.status === 404) throw new NotionError('Notion edit log not found or not shared with the integration');
+        if ([401, 403].includes(caught.status)) throw new NotionError('Check Notion integration credentials and edit log permissions');
+        if (caught.status === 400) throw new NotionError('Check the Notion edit log schema and data source ID');
+      }
+    }
+    throw new NotionError('Notion edit log check failed; no changes made');
   }
   async operationCompleted(idempotencyKey: string, actorEmail: string, action: string, resourceId: string): Promise<boolean> {
     const result = await this.queryLogs({
@@ -53,8 +77,13 @@ export class NotionClient {
     });
     return Boolean(result?.results?.length);
   }
-  log(properties: Record<string, unknown>) {
-    return this.request('pages', { method: 'POST', body: JSON.stringify({ parent: { data_source_id: this.env.NOTION_EDIT_LOG_DATA_SOURCE_ID }, properties }) });
+  async log(properties: Record<string, unknown>) {
+    const parent = { type: 'data_source_id', data_source_id: this.requireEditLog() };
+    try {
+      const entry = await this.request('pages', { method: 'POST', body: JSON.stringify({ parent, properties }) });
+      if (entry?.id) return entry;
+    } catch { /* Never forward upstream error details or retry an uncertain insert. */ }
+    throw new NotionError('Notion edit log write not confirmed. Check insert permissions and log schema. Changes may already have applied; refresh before retrying');
   }
 }
 
@@ -65,7 +94,12 @@ export const FIELD_PROPERTIES = {
 
 const richText = (value: string) => {
   const rich_text = [] as Array<{ type: 'text'; text: { content: string } }>;
-  for (let start = 0; start < value.length; start += 1900) rich_text.push({ type: 'text', text: { content: value.slice(start, start + 1900) } });
+  for (let start = 0; start < value.length;) {
+    let end = start + 1900;
+    if (end < value.length && /[\uDC00-\uDFFF]/.test(value[end])) end--;
+    rich_text.push({ type: 'text', text: { content: value.slice(start, end) } });
+    start = end;
+  }
   return { rich_text };
 };
 
@@ -143,10 +177,12 @@ export function publicationRevision(page: any) {
   };
 }
 
-export function assertResourceSchema(schema: any): void {
+export function assertResourceSchema(schema: any): 'select' | 'status' {
+  const reviewType = schema?.properties?.['Review Status']?.type;
+  if (reviewType !== 'select' && reviewType !== 'status') throw new Error('resource schema mismatch: Review Status');
   const expected: Record<string, string> = {
     Name: 'title', 'English Title': 'rich_text', Summary: 'rich_text', 'Website Description': 'rich_text',
-    Keywords: 'rich_text', Tags: 'multi_select', 'Website Body Markdown': 'rich_text', 'Review Status': 'status',
+    Keywords: 'rich_text', Tags: 'multi_select', 'Website Body Markdown': 'rich_text',
     'Website Visibility': 'select',
     'Submitted Hash': 'rich_text', 'Submitted By Email': 'email', 'Submitted At': 'date',
     'Website Path': 'rich_text', 'Website Slug': 'rich_text', Featured: 'checkbox', 'Display Order': 'number',
@@ -154,4 +190,5 @@ export function assertResourceSchema(schema: any): void {
   for (const [name, type] of Object.entries(expected)) {
     if (schema?.properties?.[name]?.type !== type) throw new Error(`resource schema mismatch: ${name}`);
   }
+  return reviewType;
 }

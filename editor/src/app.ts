@@ -1,7 +1,8 @@
+import { readCatalog } from './catalog';
 import { fetchTeamJwks, resolveRole, verifyAccessJwt, type Role } from './auth';
-import { isActuallySubmitted, managedFields, NotionClient, publicationRevision, resourceMetadata, reviewStatus, submissionMetadata } from './notion';
+import { isActuallySubmitted, managedFields, NotionClient, NotionError, publicationRevision, resourceMetadata, reviewStatus, submissionMetadata } from './notion';
 import type { Actor, Env } from './types';
-import { approveResource, approveUnpublish, hashFields, publishResource, requestChanges, saveResource, submitResource } from './workflows';
+import { approveResource, approveUnpublish, hashFields, publishResource, requestChanges, ResourceValidationError, saveResource, submitResource } from './workflows';
 
 const MAX_BODY = 64 * 1024;
 const SECURITY_HEADERS: Record<string, string> = {
@@ -154,6 +155,13 @@ export function createApp(dependencies: Dependencies = {}): App {
     const actor = await actorFor(request, env, fetcher);
     const notion = new NotionClient(env, fetcher);
 
+    if (request.method === 'GET' && url.pathname === '/api/catalog') {
+      if (actor.role !== 'admin') return error('access denied', 403);
+      if (url.search) return error('unexpected parameters', 400);
+      try { return json(await readCatalog(notion)); }
+      catch { return error('Catalog unavailable', 502); }
+    }
+
     if (request.method === 'GET' && url.pathname === '/api/resources') {
       const query = url.searchParams.get('q')?.trim();
       const payload = query ? { filter: { property: 'Name', title: { contains: query } } } : {};
@@ -179,7 +187,8 @@ export function createApp(dependencies: Dependencies = {}): App {
     const body = await readJson(request);
     const protectedAction = url.pathname.match(/^\/api\/resources\/[^/]+\/(request-changes|approve|approve-unpublish|publish)$/);
     if (protectedAction && !roleAtLeast(actor.role, 'approver')) throw new HttpError(403, 'approver role required');
-    const idempotencyKey = request.headers.get('Idempotency-Key')!.trim();
+    // Use the same payload-bound key for pending, completed and edit-log lookups.
+    const idempotencyKey = await hashFields([request.headers.get('Idempotency-Key')!.trim(), body]);
     const requestId = crypto.randomUUID();
     const idempotency = `${actor.email}:${request.method}:${url.pathname}:${idempotencyKey}`;
     const save = url.pathname.match(/^\/api\/resources\/([^/]+)$/);
@@ -189,13 +198,17 @@ export function createApp(dependencies: Dependencies = {}): App {
     const completedAction = save ? 'saved' : ({ submit: 'submitted', 'request-changes': 'changes requested', approve: 'approved', 'approve-unpublish': 'unpublish approved', publish: 'published' } as const)[action![2] as 'submit' | 'request-changes' | 'approve' | 'approve-unpublish' | 'publish'];
     return performWrite(idempotency, async () => {
       if (await notion.operationCompleted(idempotencyKey, actor.email, completedAction, resourceId)) return json({ replayed: true, refreshRequired: true });
-      if (request.method === 'PATCH' && save) return json(await saveResource({ id: resourceId, fields: body.fields, actor, env, fetcher, idempotencyKey, requestId }));
+      if (request.method === 'PATCH' && save) return json(await saveResource({ id: resourceId, fields: body?.fields, actor, env, fetcher, idempotencyKey, requestId }));
       const id = resourceId;
       if (action![2] === 'submit') return json(await submitResource({ id, expectedHash: body.expectedHash, actor, env, fetcher, idempotencyKey, requestId }));
       if (action![2] === 'request-changes') return json(await requestChanges({ id, expectedHash: body.expectedHash, comment: body.comment ?? '', actor, env, fetcher, idempotencyKey, requestId }));
       if (action![2] === 'approve') return json(await approveResource({ id, expectedHash: body.expectedHash, reason: body.reason ?? '', actor, env, fetcher, idempotencyKey, requestId }));
       if (action![2] === 'approve-unpublish') return json(await approveUnpublish({ id, expectedHash: body.expectedHash, reason: body.reason ?? '', actor, env, fetcher, idempotencyKey, requestId }));
       return json(await publishResource({ id, actor, env, fetcher, idempotencyKey, requestId }));
+    }).catch(caught => {
+      if (caught instanceof ResourceValidationError) return error(caught.message, 400);
+      if (caught instanceof NotionError) return error(caught.message, caught.status === 503 ? 503 : 502);
+      throw caught;
     });
   }
 

@@ -19,7 +19,7 @@ import yaml
 
 DATA_SOURCE_ID = "0bee3f8a-bf85-40fe-a36a-14de32553e8c"
 DATABASE_ID = "faeb039e-8c4c-488e-8fcc-f213efc11640"
-NOTION_VERSION = "2026-12-01"
+NOTION_VERSION = "2026-03-11"  # Full properties on unfiltered queries, as in the editor.
 MAX_RICH_TEXT_CHARS = 1900
 
 PENDING_REVIEW_STATUSES = {"Draft", "Under Review", "Changes Requested", "Approval in Progress"}
@@ -92,6 +92,8 @@ def validate_live_schema(token: str) -> None:
     properties = schema.get("properties", {})
     for name, expected_type in RESOURCE_SCHEMA.items():
         actual_type = properties.get(name, {}).get("type")
+        if name == "Review Status" and actual_type == "select":
+            continue
         if actual_type != expected_type:
             raise ValueError(f"Resource schema mismatch: {name} must be {expected_type}, got {actual_type or 'missing'}")
 

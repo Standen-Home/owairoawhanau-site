@@ -82,6 +82,16 @@ describe('safe Resource workflow', () => {
     expect(payload['Website Body Markdown'].rich_text.every((chunk: any) => chunk.text.content.length <= 1900)).toBe(true);
   });
 
+  it('preserves percentage prose while checking encoded links independently', async () => {
+    const fake = fakeNotion();
+    const prose = '50%ABV and 100%Effective';
+    const save = (websiteBodyMarkdown: string) => saveResource({ id: 'page-1', fields: { ...fields, websiteBodyMarkdown }, actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher: fake.fetcher });
+    await expect(save(`${prose} [bad](java%73cript%253Aalert)`)).rejects.toThrow('unsafe link');
+    expect(fake.fetcher).not.toHaveBeenCalled();
+    await save(prose);
+    expect(fake.patches[0]['Website Body Markdown'].rich_text[0].text.content).toBe(prose);
+  });
+
   it('rejects raw HTML, unsafe links, and oversized content before writing', async () => {
     const fake = fakeNotion();
     await expect(saveResource({ id: 'page-1', fields: { ...fields, websiteBodyMarkdown: '<script>alert(1)</script>' }, actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher: fake.fetcher })).rejects.toThrow('raw HTML');
@@ -101,7 +111,9 @@ describe('safe Resource workflow', () => {
     const changed = { ...fields, summary: 'Updated summary' };
     const result = await saveResource({ id: 'page-1', fields: changed, actor: { email: 'editor@example.com', role: 'editor' }, env, fetcher: fake.fetcher });
     expect(result.reviewStatus).toBe('Under Review');
-    expect(fake.patches[0]).toMatchObject({
+    expect(fake.patches).toHaveLength(1);
+    expect(fake.patches[0]).toEqual({
+      ...managedPayload(changed),
       'Review Status': { status: { name: 'Under Review' } }, 'Submitted Hash': { rich_text: [] },
       'Submitted By Email': { email: null }, 'Submitted At': { date: null },
     });
