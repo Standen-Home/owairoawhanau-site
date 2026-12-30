@@ -3,7 +3,7 @@ import type { Env, ResourceFields } from './types';
 const API = 'https://api.notion.com/v1';
 
 export class NotionError extends Error {
-  constructor(message: string, readonly status = 502) { super(message); }
+  constructor(message: string, readonly status = 502, readonly upstreamStatus?: number) { super(message); }
 }
 
 export class NotionClient {
@@ -26,7 +26,7 @@ export class NotionClient {
         : response.status === 401 ? 'Check Notion integration credentials'
         : response.status === 404 ? 'Notion Resource not found or not shared with the integration'
         : `Notion request failed (${response.status})`;
-      throw new NotionError(message, response.status);
+      throw new NotionError(message, response.status, response.status);
     }
     return response.json();
   }
@@ -82,7 +82,12 @@ export class NotionClient {
     try {
       const entry = await this.request('pages', { method: 'POST', body: JSON.stringify({ parent, properties }) });
       if (entry?.id) return entry;
-    } catch { /* Never forward upstream error details or retry an uncertain insert. */ }
+    } catch (error) {
+      // Preserve the insert status without forwarding the upstream response.
+      if (error instanceof NotionError && error.upstreamStatus) {
+        throw new NotionError('Notion edit log write not confirmed. Check insert permissions and log schema. Changes may already have applied; refresh before retrying', 502, error.upstreamStatus);
+      }
+    }
     throw new NotionError('Notion edit log write not confirmed. Check insert permissions and log schema. Changes may already have applied; refresh before retrying');
   }
 }

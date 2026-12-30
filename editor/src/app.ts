@@ -1,3 +1,4 @@
+import { CatalogError, catalogRecord } from './catalog-workflow';
 import { readCatalog } from './catalog';
 import { fetchTeamJwks, resolveRole, verifyAccessJwt, type Role } from './auth';
 import { isActuallySubmitted, managedFields, NotionClient, NotionError, publicationRevision, resourceMetadata, reviewStatus, submissionMetadata } from './notion';
@@ -167,6 +168,25 @@ export function createApp(dependencies: Dependencies = {}): App {
     }
     const actor = await actorFor(request, env, fetcher);
     const notion = new NotionClient(env, fetcher);
+
+    if (url.pathname.startsWith('/api/catalog/')) {
+      if (actor.role !== 'admin') return error('access denied', 403);
+      const id = url.pathname.slice('/api/catalog/'.length).toLowerCase();
+      if (url.search || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) return error('invalid catalog ID', 400);
+      if (!['GET', 'POST'].includes(request.method)) return error('method not allowed', 405);
+      let body;
+      if (request.method === 'POST') {
+        if (request.headers.get('Origin') !== env.APP_ORIGIN) return error('invalid origin', 403);
+        if (request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') return error('application/json is required', 415);
+        body = await readJson(request);
+        if (!body || (request.headers.has('Idempotency-Key') && request.headers.get('Idempotency-Key') !== body.key)) return error('invalid request', 400);
+      }
+      try { return json(await catalogRecord(id, notion, actor, env, fetcher, body)); }
+      catch (caught) {
+        if (caught instanceof CatalogError) return error(caught.message, caught.status);
+        return error('Catalog operation could not be confirmed. Refresh before retrying.', 502);
+      }
+    }
 
     if (request.method === 'GET' && url.pathname === '/api/catalog') {
       if (actor.role !== 'admin') return error('access denied', 403);

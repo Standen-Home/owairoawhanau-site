@@ -1,17 +1,27 @@
 import type { NotionClient } from './notion';
 
 // Fixed importer sources and URL-encoded property IDs: Name, Groups, Parent Waiata.
-const songs = '298090a1-a19f-8012-91ca-000bb1fe288c';
-const groups = '41c090a1-a19f-8014-b71c-000b2a73c8cb';
-type Row = { id: string; name: string; parents: string[]; groups: string[] };
+export const songs = '298090a1-a19f-8012-91ca-000bb1fe288c';
+export const groups = '41c090a1-a19f-8014-b71c-000b2a73c8cb';
+export function editorState(props: any) {
+  const state = props['Editor State']?.rich_text?.map((part: any) => part.plain_text ?? part.text?.content).join('');
+  if (state === '') return 'Current';
+  if (!['Draft', 'Submitted', 'Changes Requested', 'Approved'].includes(state)) throw new Error('Invalid Editor State');
+  return String(state);
+}
+
+type Row = { review: string; id: string; name: string; parents: string[]; groups: string[] };
 
 async function readRows(client: NotionClient, source: typeof songs | typeof groups) {
+  const schema = await client.request(`data_sources/${source}`);
+  const state = schema.properties['Editor State'];
+  if (state?.type !== 'rich_text' || !state.id) throw new Error('Missing Editor State');
   const fields = source === songs ? 'title&filter_properties=%3FoZS&filter_properties=y%60VN' : 'title';
   const rows = new Map<string, Row>();
   const seen = new Set<string>();
   let cursor: string | undefined;
   do {
-    const page = await client.request(`data_sources/${source}/query?filter_properties=${fields}`, {
+    const page = await client.request(`data_sources/${source}/query?filter_properties=${fields}&filter_properties=${encodeURIComponent(decodeURIComponent(state.id))}`, {
       method: 'POST', headers: { 'Notion-Version': '2026-03-11' },
       body: JSON.stringify({ page_size: 100, start_cursor: cursor }),
     });
@@ -29,7 +39,7 @@ async function readRows(client: NotionClient, source: typeof songs | typeof grou
         if (!Array.isArray(prop?.relation) || prop.has_more) throw new Error('Incomplete catalog relation');
         return prop.relation.map((ref: { id: string }) => ref.id);
       };
-      rows.set(item.id, { id: item.id, name, parents: links('Parent Waiata'), groups: links('Groups') });
+      rows.set(item.id, { id: item.id, review: editorState(props), name, parents: links('Parent Waiata'), groups: links('Groups') });
     }
     if (!page.has_more) break;
     cursor = page.next_cursor;
@@ -37,6 +47,10 @@ async function readRows(client: NotionClient, source: typeof songs | typeof grou
     seen.add(cursor);
   } while (cursor);
   return rows;
+}
+
+export async function groupChoices(client: NotionClient) {
+  return Array.from((await readRows(client, groups)).values(), ({ id, name }) => ({ id, name }));
 }
 
 export async function readCatalog(client: NotionClient) {
@@ -55,12 +69,12 @@ export async function readCatalog(client: NotionClient) {
     return names;
   }
   const entries = Array.from(waiata.values(), row => ({
-    name: row.name,
+    id: row.id, review: row.review, name: row.name,
     parents: relate(row.parents, waiata, versions, row.name),
     groups: relate(row.groups, ropu, repertoire, row.name),
   }));
   return {
     waiata: Array.from(waiata.keys(), (id, i) => ({ ...entries[i], versions: versions.get(id) ?? [] })),
-    groups: Array.from(ropu.values(), row => ({ name: row.name, waiata: repertoire.get(row.id) ?? [] })),
+    groups: Array.from(ropu.values(), row => ({ id: row.id, review: row.review, name: row.name, waiata: repertoire.get(row.id) ?? [] })),
   };
 }

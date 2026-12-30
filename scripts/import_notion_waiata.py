@@ -30,9 +30,14 @@ NOTION_VERSION = "2026-03-11"
 MAX_RICH_TEXT_CHARS = 1900
 
 PENDING_REVIEW_STATUSES = {"Draft", "Under Review", "Changes Requested", "Approval in Progress"}
+CATALOG_STATUSES = {"Ready", "Needs content review", "Needs group review"}
 PUBLISH_REVIEW_STATUS = "Approved"
 UNPUBLISH_REVIEW_STATUS = "Approved for Unpublishing"
 WEBSITE_VISIBILITIES = {"Public", "Unlisted", "Draft"}
+EDITOR_SCHEMA = {
+    "Editor Baseline": "rich_text", "Editor Proposal": "rich_text", "Editor State": "rich_text",
+    "Submitted Hash": "rich_text", "Submitted By Email": "email", "Submitted At": "date",
+}
 WAIATA_SCHEMA = {
     "Name": "title", "Record Type": "select", "Review Status": "select", "Website Visibility": "select",
     "Website Slug": "rich_text", "Website Path": "rich_text", "Website Description": "rich_text", "Website Body Markdown": "rich_text",
@@ -42,7 +47,7 @@ WAIATA_SCHEMA = {
     "Notes": "rich_text", "Private Message": "rich_text", "Artist": "rich_text", "Source": "rich_text",
     "Audio URL": "url", "Video URL": "url", "PDF URL": "url", "Image URL": "url", "Video File": "rich_text",
     "Public": "checkbox", "Default Version": "checkbox", "Content Status": "select", "Everyone Lyrics": "rich_text",
-    "Submitted Hash": "rich_text", "Submitted By Email": "email", "Submitted At": "date",
+    **EDITOR_SCHEMA,
 }
 WAIATA_REVISION_PROPERTIES = (
     "Name", "Record Type", "Website Slug", "Website Path", "Website Description", "Website Body Markdown",
@@ -157,10 +162,10 @@ def single_value(properties: dict[str, Any], name: str) -> str:
     return str(value or "")
 
 
-def waiata_revision(row: dict[str, Any]) -> dict[str, Any]:
+def _revision(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
     properties = row.get("properties", {})
     revision: dict[str, Any] = {}
-    for name in WAIATA_REVISION_PROPERTIES:
+    for name in fields:
         value = property_value(properties, name)
         if name == "Display Order" and isinstance(value, float) and value.is_integer():
             value = int(value)
@@ -168,12 +173,65 @@ def waiata_revision(row: dict[str, Any]) -> dict[str, Any]:
     return revision
 
 
+def waiata_revision(row: dict[str, Any]) -> dict[str, Any]:
+    return _revision(row, WAIATA_REVISION_PROPERTIES)
+
+
 def waiata_revision_hash(row: dict[str, Any]) -> str:
-    encoded = json.dumps(waiata_revision(row), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return _digest(waiata_revision(row))
+
+
+def catalog_hash(row: dict[str, Any], group: bool = False) -> str:
+    if group:
+        return _digest(_revision(row, tuple(GROUP_SCHEMA)))
+    revision = waiata_revision(row)
+    ranges: list[list[int]] = []
+    offset = 0
+    for item in row.get("properties", {}).get("Kupu", {}).get("rich_text", []):
+        end = offset + len(item.get("plain_text") or item.get("text", {}).get("content", ""))
+        if end > offset and item.get("annotations", {}).get("bold"):
+            if ranges and ranges[-1][1] == offset:
+                ranges[-1][1] = end
+            else:
+                ranges.append([offset, end])
+        offset = end
+    revision["Kupu Bold"] = ranges
+    return _digest(revision)
+
+
+def _digest(revision: dict[str, Any]) -> str:
+    encoded = json.dumps(revision, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
 
+def verify_catalog_revision(row: dict[str, Any], group: bool = False) -> None:
+    props = row.get("properties", {})
+    state = property_value(props, "Editor State")
+    if state not in {"", "Draft", "Submitted", "Changes Requested", "Approved"}:
+        raise ValueError("unknown Editor State")
+    submitted = property_value(props, "Submitted Hash")
+    if state == "Approved" and not submitted:
+        raise ValueError("Approved Editor State requires Submitted Hash")
+    expected = submitted or property_value(props, "Editor Baseline")
+    if expected != catalog_hash(row, group):
+        raise ValueError(f"catalog revision hash mismatch: {row.get('id') or 'unknown'}")
+
+
+def publication_action(row: dict[str, Any]) -> tuple[str, str]:
+    props = row.get("properties", {})
+    if property_value(props, "Review Status") not in CATALOG_STATUSES:
+        return review_action(props)
+    # Only canonical fields are published. Editor Proposal is never a source.
+    verify_catalog_revision(row)
+    visibility = property_value(props, "Website Visibility")
+    if visibility not in WEBSITE_VISIBILITIES:
+        raise ValueError("missing or unknown Website Visibility")
+    return ("unpublish" if visibility == "Draft" else "publish"), visibility
+
+
 def verify_terminal_revision(row: dict[str, Any]) -> None:
+    if property_value(row["properties"], "Review Status") in CATALOG_STATUSES:
+        return  # Already verified by publication_action, including frozen families.
     submitted_hash = str(property_value(row.get("properties", {}), "Submitted Hash") or "").strip()
     expected_hash = waiata_revision_hash(row)
     if not submitted_hash or submitted_hash != expected_hash:
@@ -654,7 +712,7 @@ def build_structured_outputs(
                 f"version_slug: {yaml_scalar(version_item['slug'])}",
                 f"version_count: {len(visible_versions)}",
                 f"website_visibility: {yaml_scalar(visibility)}",
-                f"category: {yaml_scalar(single_value(parent_props, 'Category'))}",
+                f"category: {yaml_scalar(property_value(parent_props, 'Category'))}",
                 "tags:",
                 *[f"  - {yaml_scalar(tag)}" for tag in tags],
                 "groups:",
@@ -719,7 +777,7 @@ def build_structured_outputs(
                 repertoire["waiata"].append(
                     {
                         "title": title,
-                        "category": single_value(parent_props, "Category"),
+                        "category": property_value(parent_props, "Category"),
                         "version_label": item["label"],
                         "version_url": item["url"],
                         "order": order if order is not None else 999,
@@ -878,7 +936,7 @@ def plan_structured_outputs(
         if row_id in seen_ids:
             raise ValueError(f"duplicate Notion waiata page id: {row_id}")
         seen_ids.add(row_id)
-        decisions[row_id] = review_action(row.get("properties", {}))
+        decisions[row_id] = publication_action(row)
 
     parents = {
         row["id"]: row
@@ -998,14 +1056,24 @@ def sync_outputs(
     return sorted(outputs), stale
 
 
+def is_catalog_placeholder(row: dict[str, Any]) -> bool:
+    props = row.get("properties", {})
+    # The empty Notion template has only default category and review labels.
+    return property_value(props, "Review Status") == "Needs content review" and not any(
+        property_value(props, name) for name in WAIATA_SCHEMA if name not in {"Category", "Review Status"}
+    )
+
+
 def pull_public(repo_root: Path, token: str, dry_run: bool = False) -> tuple[int, list[Path], list[Path]]:
     validate_data_source_schema(DATA_SOURCE_ID, token, WAIATA_SCHEMA, "Waiata")
-    rows = query_rows(token)
+    rows = [row for row in query_rows(token) if not is_catalog_placeholder(row)]
     structured = any(property_value(row.get("properties", {}), "Record Type") for row in rows)
     if structured:
         validate_structured_rows(rows)
-        validate_data_source_schema(GROUP_DATA_SOURCE_ID, token, GROUP_SCHEMA, "Group")
+        validate_data_source_schema(GROUP_DATA_SOURCE_ID, token, {**GROUP_SCHEMA, **EDITOR_SCHEMA}, "Group")
         group_rows = query_data_source_rows(GROUP_DATA_SOURCE_ID, token)
+        for group in group_rows:
+            verify_catalog_revision(group, group=True)
         outputs = plan_structured_outputs(repo_root, rows, build_group_index(group_rows))
         written, removed = sync_outputs(repo_root, outputs, dry_run)
         canonical_count = sum(

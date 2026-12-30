@@ -1,4 +1,7 @@
+import hashlib
 import importlib.util
+import json
+from unittest.mock import patch
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +14,123 @@ spec.loader.exec_module(notion_waiata)
 
 
 class NotionWaiataTests(unittest.TestCase):
+    def test_pull_validates_group_before_sync_and_ignores_blank_placeholder(self):
+        group = self.catalog_row("group")
+        props = group["properties"]
+        props["Editor State"] = notion_waiata.text_property("Submitted")
+        props["Editor Proposal"] = notion_waiata.text_property("private edit")
+        rows = [self.catalog_row("parent"), self.catalog_row("version")]
+        with tempfile.TemporaryDirectory() as temp_dir, \
+                patch.object(notion_waiata, "validate_data_source_schema"), \
+                patch.object(notion_waiata, "query_rows", return_value=rows), \
+                patch.object(notion_waiata, "query_data_source_rows", return_value=[group]):
+            root = Path(temp_dir)
+            props["Submitted Hash"] = notion_waiata.text_property("invalid")
+            with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                notion_waiata.pull_public(root, "token")
+            self.assertFalse(list(root.iterdir()))
+            del props["Submitted Hash"]
+            rows.append({"id": "blank", "properties": {
+                "Review Status": notion_waiata.select_property("Needs content review"),
+                "Category": notion_waiata.multi_select_property(["waiata"]),
+            }})
+            count, paths, removed = notion_waiata.pull_public(root, "token")
+            self.assertEqual((count, len(paths), removed), (1, 3, []))
+            self.assertNotIn("private edit", (root / "_groups/canonical.md").read_text())
+            props["Public"] = {"checkbox": False}
+            with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                notion_waiata.pull_public(root, "token")
+            props["Public"] = {"checkbox": True}
+            props["Editor State"] = notion_waiata.text_property("unexpected")
+            with self.assertRaisesRegex(ValueError, "unknown Editor State"):
+                notion_waiata.pull_public(root, "token")
+
+    def test_pull_requires_editor_schema_on_both_sources(self):
+        for source, schema in [(notion_waiata.DATA_SOURCE_ID, notion_waiata.WAIATA_SCHEMA),
+                               (notion_waiata.GROUP_DATA_SOURCE_ID, notion_waiata.GROUP_SCHEMA)]:
+            def schema_response(path, token):
+                fields = schema if path.endswith(source) else notion_waiata.WAIATA_SCHEMA
+                return {"properties": {k: {"type": v} for k, v in fields.items()
+                                       if not path.endswith(source) or k != "Editor Baseline"}}
+
+            with self.subTest(source=source), patch.object(notion_waiata, "notion_request", schema_response), \
+                    patch.object(notion_waiata, "query_rows", return_value=[self.catalog_row("parent")]):
+                with self.assertRaisesRegex(ValueError, "Editor Baseline"):
+                    notion_waiata.pull_public(Path("."), "token")
+
+    def catalog_row(self, row_id, status="Ready", visibility="Public"):
+        props = {
+            "Name": notion_waiata.title_property("Canonical"),
+            "Website Slug": notion_waiata.text_property("canonical"),
+            "Public": {"checkbox": visibility == "Public"},
+        }
+        if row_id != "group":
+            props.update({
+                "Record Type": notion_waiata.select_property("Waiata" if row_id == "parent" else "Version"),
+                "Review Status": notion_waiata.select_property(status),
+                "Website Visibility": notion_waiata.select_property(visibility),
+            })
+        if row_id == "version":
+            props.update({
+                "Parent Waiata": {"relation": [{"id": "parent"}]},
+                "Version Slug": notion_waiata.text_property("one"),
+                "Kupu": {"rich_text": [{"plain_text": "Canonical"}]},
+            })
+        row = {"id": row_id, "properties": props}
+        props["Editor Baseline"] = notion_waiata.text_property(notion_waiata.catalog_hash(row, group=row_id == "group"))
+        return row
+
+    def test_catalog_retains_canonical_while_proposals_are_separate(self):
+        parent = self.catalog_row("parent", "Needs content review")
+        version = self.catalog_row("version", "Needs group review")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            def plan():
+                return notion_waiata.plan_structured_outputs(Path(temp_dir), [parent, version], {})
+
+            expected = notion_waiata.build_structured_outputs([parent, version], {})
+            self.assertEqual(len(expected), 2)
+            self.assertEqual(plan(), expected)
+            props = version["properties"]
+            props["Editor Proposal"] = notion_waiata.text_property("private edit")
+            for state in ("Draft", "Submitted", "Changes Requested"):
+                props["Editor State"] = notion_waiata.text_property(state)
+                self.assertEqual(plan(), expected)
+            props["Editor State"] = notion_waiata.text_property("Approved")
+            with self.assertRaisesRegex(ValueError, "Submitted Hash"):
+                plan()
+            props["Submitted Hash"] = props["Editor Baseline"]
+            props["Editor Baseline"] = notion_waiata.text_property("old")
+            self.assertEqual(plan(), expected)
+            props["Kupu"]["rich_text"][0]["annotations"] = {"bold": True}
+            with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                plan()
+            version = self.catalog_row("version", visibility="Draft")
+            self.assertEqual(plan(), {})
+            del version["properties"]["Editor Baseline"]
+            with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                plan()
+
+    def test_catalog_hash_binds_merged_unicode_bold_ranges_and_ordered_group_fields(self):
+        row = {"properties": {
+            "Display Order": {"number": 2.0},
+            "Editor Proposal": notion_waiata.text_property("private"),
+            "Kupu": {"rich_text": [
+                {"plain_text": text, "annotations": {"bold": bold}}
+                for text, bold in [("🌿", False), ("ā", True), ("bc", True), (" ", False), ("d", True)]
+            ]},
+        }}
+        def digest(value):
+            raw = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+            return hashlib.sha256(raw.encode()).hexdigest()
+
+        expected = notion_waiata.waiata_revision(row)
+        expected["Kupu Bold"] = [[1, 4], [5, 6]]
+        self.assertEqual(notion_waiata.catalog_hash(row), digest(expected))
+        self.assertEqual(notion_waiata.catalog_hash(row, group=True), digest({
+            "Name": "", "Description": "", "Website Description": "", "Website Slug": "",
+            "Display Order": 2, "Public": "", "Image URL": "",
+        }))
+
     def test_validate_data_source_schema_fails_closed_on_type_drift(self):
         schema = {"properties": {name: {"type": kind} for name, kind in notion_waiata.WAIATA_SCHEMA.items()}}
         original_request = notion_waiata.notion_request
@@ -690,6 +810,7 @@ class NotionWaiataTests(unittest.TestCase):
             self.assertEqual(outputs[Path("_waiata/a-old.md")], frozen_canonical)
             self.assertEqual(outputs[Path("_waiata/versions/a-old--a-version.md")], frozen_version)
             self.assertIn(Path("_waiata/b-new.md"), outputs)
+            self.assertIn('category: ["waiata"]', outputs[Path("_waiata/b-new.md")])
             self.assertIn(Path("_waiata/versions/b-new--new.md"), outputs)
             self.assertNotIn(Path("_waiata/b-old.md"), outputs)
             self.assertNotIn(Path("_waiata/c-old.md"), outputs)

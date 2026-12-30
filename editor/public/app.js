@@ -17,7 +17,7 @@ const pageSize = 20;
 let rows = [], page = 0, generation = 0;
 
 function clearCatalog() {
-  generation++;
+  clearRecord();
   rows = [];
   results.replaceChildren();
   search.value = '';
@@ -29,8 +29,8 @@ function clearCatalog() {
 const fold = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 function renderCatalog(index) {
   const term = fold(search.value.trim());
-  const matches = rows.filter(row => Object.values(row).flat().some(name => fold(name).includes(term)));
-  page = index;
+  const matches = rows.filter(row => Object.values(row).flat().some(name => fold(String(name)).includes(term)));
+  page = Math.min(index, Math.max(0, Math.ceil(matches.length / pageSize) - 1));
   const start = page * pageSize;
   const labels = { parents: 'Parent waiata', versions: 'Versions', groups: 'Groups', waiata: 'Waiata' };
   results.replaceChildren();
@@ -46,6 +46,8 @@ function renderCatalog(index) {
       relation.textContent = `${label}: ${row[key].join(', ')}`;
       card.append(relation);
     }
+    if (row.review) card.append(node('span', row.review, 'badge'));
+    if (row.id) card.append(action(`Open ${row.name}`, () => openRecord(row.id)));
     results.append(card);
   }
   status.textContent = matches.length ? `${start + 1}–${start + results.childElementCount} of ${matches.length}` : 'No results found';
@@ -57,28 +59,260 @@ search.addEventListener('input', () => renderCatalog(0));
 previous.onclick = () => { renderCatalog(page - 1); search.focus(); };
 next.onclick = () => { renderCatalog(page + 1); search.focus(); };
 
-async function openCatalog(button) {
+let catalogKind;
+function openCatalog(button) {
   if (actor?.role !== 'admin') return;
-  const request = generation;
+  catalogKind = button.dataset.go;
   show('catalog');
-  document.querySelector('#catalog-title').textContent = `${button.textContent} · Read only`;
+  document.querySelector('#catalog-title').textContent = button.textContent;
+  return loadCatalog(0);
+}
+async function loadCatalog(index) {
+  const request = generation;
   status.textContent = 'Loading…';
   try {
     const data = await api('/api/catalog');
     if (request !== generation || actor?.role !== 'admin') return;
-    rows = data[button.dataset.go].sort((a, b) => a.name.localeCompare(b.name, 'mi'));
-    renderCatalog(0);
+    rows = data[catalogKind].sort((a, b) => a.name.localeCompare(b.name, 'mi'));
+    renderCatalog(index);
     search.disabled = false;
   } catch {
-    if (request === generation) status.textContent = 'Could not load the catalog. Select the tab to retry.';
+    if (request !== generation) return;
+    rows = [];
+    results.replaceChildren();
+    pages.hidden = search.disabled = true;
+    status.textContent = 'Could not load the catalog. Select the tab to retry.';
   }
 }
 document.querySelectorAll('[data-go]').forEach(button => button.addEventListener('click', () => {
+  if (writingRecord) return;
   clearCatalog();
   if (catalogTabs.includes(button)) return openCatalog(button);
   show(button.dataset.go);
 }));
 window.addEventListener('pagehide', clearCatalog);
+const content = document.querySelector('#record-content');
+const recordState = document.querySelector('#record-state');
+const title = document.querySelector('#record-title');
+function node(tag, text, className) {
+  const el = document.createElement(tag);
+  if (text != null) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+function action(label, handler, style) {
+  const button = node('button', label, style);
+  button.type = 'button';
+  button.onclick = handler;
+  return button;
+}
+function addKupuTools(panel, input) {
+  const preview = node('div', '', 'card');
+  preview.id = 'kupu-preview';
+  function update() {
+    preview.replaceChildren();
+    input.value.split(/\*\*([\s\S]+?)\*\*/g).forEach((part, i) => {
+      preview.append(i % 2 ? node('strong', part) : part);
+    });
+  }
+  function toggle() {
+    let { selectionStart: start, selectionEnd: end, value } = input;
+    input.focus();
+    if (start === end) return;
+    const selected = value.slice(start, end);
+    if (selected.startsWith('**') && selected.endsWith('**') && selected.length > 4) {
+      input.setRangeText(selected.slice(2, -2), start, end, 'select');
+    } else if (start >= 2 && value.slice(start - 2, start) === '**' && value.startsWith('**', end)) {
+      input.setRangeText(selected, start - 2, end + 2, 'select');
+    } else {
+      input.setRangeText(`**${selected}**`, start, end);
+      input.setSelectionRange(start + 2, end + 2);
+    }
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  panel.append(action('Bold selection', toggle, 'secondary'),
+    node('p', 'Select text to toggle **bold**. Line breaks are preserved.'), node('h2', 'Kupu preview'), preview);
+  input.addEventListener('input', update);
+  update();
+}
+function clearRecord() {
+  generation++;
+  content.replaceChildren();
+  title.textContent = recordState.textContent = '';
+}
+let writingRecord = false;
+function lockRecord(value) {
+  writingRecord = value;
+  document.querySelector('#catalog-back').disabled = value;
+  document.querySelectorAll('[data-go]').forEach(button => { button.disabled = value; });
+}
+document.querySelector('#catalog-back').onclick = () => {
+  if (writingRecord) return;
+  clearRecord();
+  show('catalog');
+  search.focus();
+};
+async function openRecord(id) {
+  if (actor?.role !== 'admin' || writingRecord) return;
+  clearRecord();
+  const ticket = generation;
+  const active = () => ticket === generation && actor?.role === 'admin';
+  const path = `/api/catalog/${encodeURIComponent(id)}`;
+  show('record');
+  recordState.textContent = 'Loading…';
+  try {
+    const record = await api(path);
+    if (active()) renderRecord(record, path, active);
+  } catch (error) {
+    if (active()) recordState.textContent = `Could not open record. ${error.message}`;
+  }
+}
+function renderRecord(record, path, active) {
+  title.textContent = `${record.kind}: ${record.name}`;
+  title.focus();
+  window.scrollTo(0, 0);
+  content.replaceChildren(node('p', `${record.status} · Website visibility: ${record.visibility || 'Not set'}`, 'badge'));
+  recordState.textContent = record.message || '';
+  const fieldsPanel = node('div');
+  const readers = new Map();
+  content.append(fieldsPanel);
+  for (const [name, value] of Object.entries(record.fields)) {
+    if (name === 'Groups') {
+      const set = node('fieldset');
+      set.append(node('legend', 'Groups'));
+      const choices = new Map(value.map(id => [id, 'Unavailable group']));
+      for (const group of record.groups) choices.set(group.id, group.name);
+      const boxes = [];
+      for (const [id, text] of choices) {
+        const box = node('input');
+        box.type = 'checkbox';
+        box.value = id;
+        box.checked = value.includes(id);
+        boxes.push(box);
+        const label = node('label');
+        label.append(box, text);
+        set.append(label);
+      }
+      readers.set(name, () => boxes.filter(box => box.checked).map(box => box.value));
+      fieldsPanel.append(set);
+      continue;
+    }
+    const label = node('label', name);
+    const input = node('textarea');
+    input.rows = name === 'Kupu' ? 10 : 3;
+    input.value = value;
+    label.append(input);
+    fieldsPanel.append(label);
+    readers.set(name, () => input.value);
+    if (name === 'Kupu') addKupuTools(fieldsPanel, input);
+  }
+  const readFields = () => Object.fromEntries([...readers].map(([name, read]) => [name, read()]));
+  const snapshot = JSON.stringify(readFields());
+  const dirty = () => snapshot !== JSON.stringify(readFields());
+  const actions = node('div', '', 'sticky-actions');
+  const buttons = new Map();
+  function add(label, op, style) {
+    const button = action(label, () => send(op), style);
+    buttons.set(op, button);
+    actions.append(button);
+  }
+  const groupNames = new Map(record.groups.map(group => [group.id, group.name]));
+  function version(label, fields) {
+    const section = node('section');
+    section.append(node('h3', label));
+    for (const [name, value] of Object.entries(fields)) {
+      const text = Array.isArray(value) ? value.map(id => groupNames.get(id) || 'Unavailable group').join(', ') : value;
+      section.append(node('h4', name), node('pre', text || '—'));
+    }
+    return section;
+  }
+  const comparison = node('div', '', 'comparison-grid');
+  comparison.append(version('Current', record.current), version('Proposed (saved)', record.fields));
+  content.append(comparison);
+  const comment = node('textarea');
+  comment.rows = 3;
+  const self = !actor.email || !record.submittedBy || actor.email.toLowerCase() === record.submittedBy.toLowerCase();
+  if (record.recovery) {
+    fieldsPanel.hidden = true;
+    content.append(node('p', 'Your change was saved, but its history needs checking. Recover history before editing again. This will not repeat the edit.'));
+    add('Recover history', 'recover');
+  } else if (record.status === 'Submitted') {
+    fieldsPanel.hidden = true;
+    const label = node('label', 'Review comment or self-approval reason');
+    label.append(comment);
+    content.append(node('p', `Submitted by ${record.submittedBy || 'unknown'}. A comment is required to request changes.`), label);
+    if (self) content.append(node('p', 'A reason is required to approve your own submission.'));
+    comment.oninput = sync;
+    add('Request changes', 'changes', 'secondary danger');
+    add('Approve', 'approve');
+  } else {
+    add('Save draft', 'save');
+    if (record.status === 'Approved') add('Retry publish', 'retry', 'secondary');
+    if (record.status === 'Draft') add('Submit for review', 'submit', 'secondary');
+  }
+  content.append(node('h2', 'History'));
+  for (const event of record.history) {
+    content.append(node('p', [event.at, event.actor, event.action, event.comment].filter(Boolean).join(' · ')));
+  }
+  if (!record.history.length) content.append(node('p', 'No history yet.'));
+  content.append(actions);
+  let confirmed = true;
+  function allowed(op) {
+    if ((op === 'changes' || (op === 'approve' && self)) && !comment.value.trim()) return false;
+    return !!record.revision && !writingRecord && active() && actions.isConnected &&
+      (op === 'save' || (confirmed && !dirty()));
+  }
+  function sync() {
+    for (const [op, button] of buttons) button.disabled = !allowed(op);
+  }
+  fieldsPanel.oninput = () => {
+    recordState.textContent = dirty() ? 'Unsaved changes' : '';
+    sync();
+  };
+  sync();
+  let retry;
+  async function send(op) {
+    if (!allowed(op)) return;
+    const payload = op === 'recover' ? { action: op, recovery: record.recovery }
+      : { action: op, revision: record.revision, comment: comment.value.trim() };
+    if (op === 'save') {
+      confirmed = false;
+      payload.fields = readFields();
+    }
+    const body = JSON.stringify(payload);
+    if (retry?.body !== body) retry = { body, key: key() };
+    lockRecord(true);
+    sync();
+    comment.disabled = fieldsPanel.inert = true;
+    recordState.textContent = 'Saving…';
+    try {
+      const result = await api(path, { method: 'POST', headers: { 'Idempotency-Key': retry.key },
+        body: JSON.stringify({ ...payload, key: retry.key }) });
+      if (!active()) return;
+      if (result.id !== record.id || !result.revision) throw new Error('Reopen the record to check the result.');
+      if (op === 'approve') {
+        // Approval can change names and relationships on other cards too.
+        await loadCatalog(page);
+        if (!active()) return;
+      } else {
+        const row = rows.find(item => item.id === result.id);
+        if (row) {
+          row.review = result.status;
+          renderCatalog(page);
+        }
+      }
+      lockRecord(false);
+      renderRecord(result, path, active);
+    } catch (error) {
+      if (active()) recordState.textContent = `Could not complete action. ${error.message}`;
+    } finally {
+      if (writingRecord) lockRecord(false);
+      comment.disabled = fieldsPanel.inert = false;
+      sync();
+    }
+  }
+}
+
 const key=()=>crypto.randomUUID();
 async function api(path, options = {}) {
   const operation = `${options.method || 'GET'}:${path}`;
