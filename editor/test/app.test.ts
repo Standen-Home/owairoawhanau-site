@@ -84,6 +84,25 @@ describe('HTTP API guardrails', () => {
     expect(await result.json()).toMatchObject({ fields: { name: 'Kōrero' } });
   });
 
+  it('uses deployed repository settings even without dashboard variables', async () => {
+    const { env } = await import('cloudflare:workers');
+    const bindings = env as unknown as Env;
+    expect([bindings.GITHUB_OWNER, bindings.GITHUB_REPO, bindings.GITHUB_WORKFLOW]).toEqual(['Standen-Home', 'owairoawhanau-site', 'import-notion-resources.yml']);
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response(page))
+      .mockResolvedValueOnce(new Response('---\ntitle: "Published"\n---\nBody'));
+    const result = await createApp({ fetcher }).fetch(request('/api/resources/page-1'), { ...baseEnv, GITHUB_OWNER: bindings.GITHUB_OWNER, GITHUB_REPO: bindings.GITHUB_REPO });
+    expect((await result.json() as any).approved.name).toBe('Published');
+  });
+
+  it('retries malformed GitHub API success against the public raw file', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response(page))
+      .mockResolvedValueOnce(Response.json({ encoding: 'base64' }))
+      .mockResolvedValueOnce(new Response('---\ntitle: "Published"\n---\nBody'));
+    const result = await createApp({ fetcher }).fetch(request('/api/resources/page-1'), { ...baseEnv, GITHUB_OWNER: 'Standen-Home', GITHUB_REPO: 'owairoawhanau-site' });
+    expect(result.status).toBe(200);
+    expect((await result.json() as any).approved.name).toBe('Published');
+  });
+
   it('opens review from public GitHub without leaking credentials on API failure', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response(page))
       .mockResolvedValueOnce(new Response(null, { status: 403 }))

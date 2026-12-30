@@ -109,16 +109,21 @@ async function approvedSnapshot(page: any, env: Env, fetcher: typeof fetch) {
   const url = `https://api.github.com/repos/${env.GITHUB_OWNER}/${env.GITHUB_REPO}/contents/_resources/${path.split('/').map(encodeURIComponent).join('/')}?ref=main`;
   const publicSite = `${env.GITHUB_OWNER}/${env.GITHUB_REPO}`.toLowerCase() === 'standen-home/owairoawhanau-site';
   const requestSnapshot = () => fetcher(url, { headers: { Accept: 'application/vnd.github.raw+json', 'User-Agent': 'owairoa-resource-editor', ...(env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}) } });
-  let response = await requestSnapshot().catch(() => null);
-  if (!response?.ok && publicSite) {
+  const response = await requestSnapshot().catch(() => null);
+  if (response?.ok) {
+    try { return parseApprovedResource(await response.text()); }
+    catch { if (!publicSite) throw new Error('invalid approved comparison'); }
+  }
+  if (publicSite) {
     // Only this public repository; never forward auth headers to the raw host.
     const file = path.split('/').map(encodeURIComponent).join('/');
     const raw = await fetcher(`https://raw.githubusercontent.com/Standen-Home/owairoawhanau-site/main/_resources/${file}`, { redirect: 'error', cache: 'no-store' });
     if (response?.status === 404 && raw.status === 404) return null;
-    response = raw;
-  } else if (response?.status === 404) return null;
-  if (!response?.ok) throw new Error('approved comparison failed');
-  return parseApprovedResource(await response.text());
+    if (!raw.ok) throw new Error('approved comparison failed');
+    return parseApprovedResource(await raw.text());
+  }
+  if (response?.status === 404) return null;
+  throw new Error('approved comparison failed');
 }
 
 function roleAtLeast(role: Role, minimum: 'approver'): boolean { return role === 'approver' || role === 'admin'; }

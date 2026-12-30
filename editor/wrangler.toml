@@ -18,5 +18,8 @@ binding = "ASSETS"
 run_worker_first = true
 
 [vars]
+GITHUB_OWNER = "Standen-Home"
+GITHUB_REPO = "owairoawhanau-site"
+GITHUB_WORKFLOW = "import-notion-resources.yml"
 NOTION_VERSION = "2026-03-11"
 NOTION_EDIT_LOG_DATA_SOURCE_ID = "445090a1-a19f-813e-8165-000b76850039"

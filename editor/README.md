@@ -38,7 +38,7 @@ Set non-secret vars in `wrangler.toml`, the Cloudflare dashboard, or deployment 
 - `NOTION_RESOURCE_DATA_SOURCE_ID`
 - `NOTION_EDIT_LOG_DATA_SOURCE_ID`
 - `PUBLIC_SITE_BASE_URL`
-- `GITHUB_OWNER` and `GITHUB_REPO` — also used to load the last approved generated Resource for review comparison
+- `GITHUB_OWNER` and `GITHUB_REPO` — set in `wrangler.toml` with `GITHUB_WORKFLOW` so the approved comparison does not depend on dashboard variables. Keep `GITHUB_TOKEN` only in Worker secrets.
 - `GITHUB_WORKFLOW` — import workflow filename to dispatch after approval (normally `import-notion-resources.yml`)
 - Set `ENVIRONMENT=production` in production
 
