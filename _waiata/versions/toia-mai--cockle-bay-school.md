@@ -4,7 +4,7 @@ title: "Toia Mai"
 title_en: ""
 slug: "toia-mai"
 record_type: "version"
-version_label: "Cockle Bay School version — group to confirm"
+version_label: "Cockle Bay School Version"
 version_slug: "cockle-bay-school"
 version_count: 1
 website_visibility: "Public"
@@ -13,8 +13,12 @@ tags:
   - "beginner"
   - "practice-set"
 groups:
+  - name: "Cockle Bay Junior Kapa Haka"
+    slug: "cockle-bay-junior-kapa-haka"
+  - name: "Cockle Bay Senior Kapa Haka"
+    slug: "cockle-bay-senior-kapa-haka"
 versions:
-  - label: "Cockle Bay School version — group to confirm"
+  - label: "Cockle Bay School Version"
     slug: "cockle-bay-school"
     url: "/waiata/toia-mai/cockle-bay-school/"
     default: true
@@ -35,38 +39,34 @@ source_of_truth: notion
 permalink: "/waiata/toia-mai/cockle-bay-school/"
 ---
 
-## Kaupapa
-Short explanation of the waiata, where it is used, or what it means.
-
 ## Kupu
 <pre class="lyrics">
-Hui e, Taiki e...
-Toia mai
+<strong>Toia Mai, Toru, Wha</strong>
   Toia mai te waka nei
-Kumea
+<strong>Kumea</strong>
   Kumea mai te waka nei
-Ki te tako
+<strong>Ki te tako</strong>
   Ki te takotorangai
   Takoto ai
-Tiriti
+<strong>Tiriti</strong>
   Tiriti  te mana motuhake
   Te tangi a te manu e
-Pipiwharauroa
+<strong>Pipiwharauroa</strong>
   Pipiwharauroa
   Kui, kui, kui!
   Whiti, whiti ora!
 
-Toia mai
+<strong>Toia mai</strong>
   Toia mai te waka nei
-Kumea
+<strong>Kumea</strong>
   Kumea mai te waka nei
-Ki te tako
+<strong>Ki te tako</strong>
   Ki te takotorangai
   Takoto ai
-Tiriti
+<strong>Tiriti</strong>
   Tiriti  te mana motuhake
   Te tangi a te manu e
-Pipiwharauroa
+<strong>Pipiwharauroa</strong>
   Pipiwharauroa
   Kui, kui, kui!
   Whiti, whiti ora!

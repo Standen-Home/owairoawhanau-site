@@ -9,5 +9,9 @@ public: true
 noindex: true
 sitemap: false
 waiata:
+  - title: "Toia Mai"
+    category: ["Waiata"]
+    version_label: "Cockle Bay School Version"
+    version_url: "/waiata/toia-mai/cockle-bay-school/"
 source_of_truth: notion
 ---
