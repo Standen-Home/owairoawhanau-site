@@ -37,6 +37,8 @@ async function actorFor(request: Request, env: Env, fetcher: typeof fetch): Prom
     if (!token) throw new HttpError(401, 'authentication required');
     const identity = await verifyAccessJwt(token, { teamDomain: env.ACCESS_TEAM_DOMAIN, audience: env.ACCESS_AUD, jwks: await fetchTeamJwks(env.ACCESS_TEAM_DOMAIN, fetcher) });
     email = identity.email;
+    // Only verified identities admitted by this application's Access policy inherit Editor.
+    return { email, role: resolveRole(email, env.ROLE_CONFIG_JSON) ?? 'editor' };
   }
   if (!email) throw new HttpError(401, 'authentication required');
   const role = resolveRole(email, env.ROLE_CONFIG_JSON);

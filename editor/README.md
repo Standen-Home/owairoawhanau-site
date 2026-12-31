@@ -25,7 +25,7 @@ For local development only, add `ENVIRONMENT=development` and `LOCAL_TEST_BYPASS
 
 ## Cloudflare Access
 
-Create a Cloudflare Access self-hosted application for the exact editor hostname. Set `ACCESS_TEAM_DOMAIN` to the team domain (for example `team.cloudflareaccess.com`) and `ACCESS_AUD` to the application audience tag. The Worker validates the JWT issuer, audience, expiry, email, key ID, and RS256 signature against the team JWKS. Access policy and the Worker role map are both required.
+Create a Cloudflare Access self-hosted application for the exact editor hostname. Set `ACCESS_TEAM_DOMAIN` to the team domain (for example `team.cloudflareaccess.com`) and `ACCESS_AUD` to the application audience tag. The Worker validates the JWT issuer, audience, expiry, email, key ID, and RS256 signature against the team JWKS. Restrict the Access policy to invited volunteers: every verified email admitted to this application receives Editor permissions, including Resource edits and submissions. Remove volunteers in Access, not just in the Worker role map.
 
 ## Worker configuration
 
@@ -51,7 +51,7 @@ npx wrangler secret put ROLE_CONFIG_JSON
 npx wrangler secret put GITHUB_TOKEN
 ```
 
-`ROLE_CONFIG_JSON` uses exact, lowercased emails in `editor`, `approver`, and `admin` arrays. Start from `role-config.example.json`.
+`ROLE_CONFIG_JSON` uses exact, lowercased emails in `editor`, `approver`, and `admin` arrays. Only elevated roles need individual entries in production. The local test bypass still requires an explicit entry. Start from `role-config.example.json`.
 
 ## Required Notion schema
 

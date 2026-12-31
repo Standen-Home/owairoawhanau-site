@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createApp } from '../src/app';
+import type { Env } from '../src/types';
 import { resolveRole, verifyAccessJwt } from '../src/auth';
 
 const encoder = new TextEncoder();
@@ -22,6 +24,25 @@ async function fixture(overrides: Record<string, unknown> = {}, signingKey?: Cry
 }
 
 describe('Cloudflare Access authentication', () => {
+  it('defaults verified Access users to editor while preserving explicit elevated roles', async () => {
+    const { token, jwks } = await fixture({ email: 'Volunteer@example.com' });
+    const app = createApp({ fetcher: async url => String(url).endsWith('/certs')
+      ? Response.json(jwks) : Response.json({ results: [], has_more: false }) });
+    const env: Env = {
+      APP_ORIGIN: 'https://editor.example.com', ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com', ACCESS_AUD: 'aud-1',
+      NOTION_API_TOKEN: 'fixture', NOTION_RESOURCE_DATA_SOURCE_ID: 'resources', NOTION_EDIT_LOG_DATA_SOURCE_ID: 'log',
+      NOTION_VERSION: '2026-03-11', PUBLIC_SITE_BASE_URL: 'https://example.com', ROLE_CONFIG_JSON: '{}',
+    };
+    const path = env.APP_ORIGIN + '/api/resources';
+    const headers = { 'Cf-Access-Jwt-Assertion': token, 'X-Local-Test-Email': 'admin@example.com' };
+    const list = () => app.fetch(new Request(path, { headers }), env);
+    expect((await app.fetch(new Request(path, { headers: { 'X-Local-Test-Email': 'admin@example.com' } }), env)).status).toBe(401);
+    for (const role of ['editor', 'approver', 'admin']) {
+      env.ROLE_CONFIG_JSON = JSON.stringify({ admin: ['admin@example.com'], ...(role === 'editor' ? {} : { [role]: ['volunteer@example.com'] }) });
+      expect(await (await list()).json()).toMatchObject({ actor: { email: 'volunteer@example.com', role } });
+    }
+  });
+
   it('accepts a correctly signed token and normalises the email', async () => {
     const { token, jwks } = await fixture();
     await expect(verifyAccessJwt(token, { teamDomain: 'team.cloudflareaccess.com', audience: 'aud-1', jwks })).resolves.toMatchObject({ email: 'editor@example.com' });
