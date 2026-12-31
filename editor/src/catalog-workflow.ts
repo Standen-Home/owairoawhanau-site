@@ -1,5 +1,5 @@
 import { songs, groups, editorState, groupChoices } from './catalog';
-import { catalogFields, catalogHash, catalogPatch } from './catalog-fields';
+import { catalogFields, catalogHash, catalogPatch, legacyFields, assertSafe, type SongOptions } from './catalog-fields';
 import { NotionClient, NotionError, submissionMetadata, reviewStatus, websiteVisibility } from './notion';
 import type { Actor, Env } from './types';
 import { hashFields } from './workflows';
@@ -14,7 +14,24 @@ function text(prop: any): string {
   return (prop.rich_text ?? prop.title).map((part: any) => part.plain_text ?? part.text.content).join('');
 }
 
-async function snapshot(page: any, id: string) {
+async function songOptions(client: NotionClient): Promise<SongOptions> {
+  const schema = await client.request(`data_sources/${songs}`);
+  function names(key: keyof SongOptions): string[] {
+    const prop = schema.properties?.[key];
+    const options = prop?.multi_select?.options;
+    if (prop?.type !== 'multi_select' || !Array.isArray(options) ||
+        options.some(item => typeof item?.name !== 'string' || !item.name.trim())) {
+      throw new CatalogError('Invalid Waiata options schema');
+    }
+    const labels = options.map(item => item.name);
+    try { labels.forEach(assertSafe); }
+    catch { throw new CatalogError('Unsafe Waiata option'); }
+    return labels;
+  }
+  return { Category: names('Category'), Tags: names('Tags') };
+}
+
+async function snapshot(page: any, id: string, getOptions?: () => Promise<SongOptions>) {
   const source = page.parent?.data_source_id;
   if (page.id !== id || page.archived || page.in_trash || ![songs, groups].includes(source)) {
     throw new CatalogError('Catalog record not found', 404);
@@ -37,9 +54,13 @@ async function snapshot(page: any, id: string) {
   try { proposal = raw ? JSON.parse(raw) : null; }
   catch { throw new CatalogError('Invalid Editor Proposal'); }
   const pending = ['Draft', 'Submitted', 'Changes Requested'].includes(status);
-  if (pending !== Boolean(raw) || (pending && (!proposal?.base || !proposal.token || !proposal.fields ||
-      Object.keys(proposal.fields).length !== Object.keys(current).length ||
-      Object.keys(current).some(key => key === 'Groups' ? !Array.isArray(proposal.fields[key]) : typeof proposal.fields[key] !== 'string')))) {
+  // Expand only exact pre-extension proposals. Keep raw unchanged for audited revisions.
+  const fields = proposal?.fields;
+  const matches = (keys: string[]) => Object.keys(fields).length === keys.length && keys.every(key =>
+    Array.isArray(current[key]) ? Array.isArray(fields[key]) && fields[key].every((item: unknown) => typeof item === 'string')
+      : typeof fields[key] === 'string');
+  if (pending !== Boolean(raw) || (pending && (!proposal?.base || !proposal.token || !fields ||
+      !(matches(Object.keys(current)) || matches(legacyFields(kind)))))) {
     throw new CatalogError('Invalid proposal state');
   }
   const submission = submissionMetadata(page);
@@ -50,7 +71,8 @@ async function snapshot(page: any, id: string) {
   if (submission.at) submission.at = new Date(submission.at).toISOString();
   const revision = await hashFields([id, kind, canonical, reviewStatus(page), status, raw, submission]);
   return { page, canonical, proposal, submission, view: { id, kind, name, revision, status, visibility,
-    current, fields: proposal?.fields ?? current, submittedBy: status === 'Approved' ? submission.email : proposal?.submittedBy ?? '' } };
+    ...(kind === 'Waiata' && getOptions ? { options: await getOptions() } : {}),
+    current, fields: { ...current, ...fields }, submittedBy: status === 'Approved' ? submission.email : proposal?.submittedBy ?? '' } };
 }
 
 async function history(client: NotionClient, id: string) {
@@ -90,13 +112,15 @@ export async function catalogRecord(id: string, client: NotionClient, actor: Act
     if (parked?.audit?.actorHash === actorHash &&
         (actor.role === 'admin' || ['save', 'submit'].includes(parked.audit.action))) return parked;
   }
-  const load = async () => snapshot(await client.request(`pages/${id}`), id);
+  let options: Promise<SongOptions> | undefined;
+  const load = async () => snapshot(await client.request(`pages/${id}`), id, () => options ??= songOptions(client));
   if (body === undefined) {
     const { view } = await load();
     const choices = view.kind === 'Version' ? await groupChoices(client) : [];
     if (actor.role !== 'admin' && view.kind === 'Group') {
       const { kind, name, status, visibility, current } = view;
-      return { id, kind, name, status, visibility, fields: current, groups: choices };
+      const { 'Image URL': image, ...fields } = current;
+      return { id, kind, name, status, visibility, fields, groups: choices };
     }
     const parked = await inspect();
     const recovery = parked?.expected === view.revision ? parked.requestId : undefined;
@@ -186,7 +210,7 @@ type Choices = Awaited<ReturnType<typeof groupChoices>>;
 type History = Awaited<ReturnType<typeof history>>;
 function editorDetail(view: Snapshot['view'], groups: Choices) {
   const { id, kind, name, revision, status, visibility, current, fields } = view;
-  return { id, kind, name, revision, status, visibility, current, fields, groups };
+  return { id, kind, name, revision, status, visibility, current, fields, groups, ...(view.options ? { options: view.options } : {}) };
 }
 
 function detail(view: Snapshot['view'], groups: Choices, logs: History) {
@@ -232,7 +256,8 @@ async function transition(before: Snapshot, body: any, choices: Choices, token: 
   }
   const fields = { ...view.fields, ...body.fields };
   let changes;
-  try { changes = catalogPatch(page, view.kind, fields, choices); }
+  // Returning a proposal for correction must work even if a selected option was removed.
+  try { changes = action === 'changes' ? {} : catalogPatch(page, view.kind, fields, choices, view.options); }
   catch { throw new CatalogError('Invalid or unsupported catalog fields', 400); }
   const draft = { base: canonical, fields, token };
   if (action === 'save' && view.status !== 'Submitted') return pending('Draft', draft);

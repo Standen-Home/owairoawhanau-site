@@ -40,9 +40,20 @@ function catalogFamilies() {
   }
   return families;
 }
+const catalogFilter = document.querySelector('#catalog-filter');
+const resourceFilter = document.querySelector('#resource-filter');
+function statuses(select, values) {
+  if (!select.options) return;
+  const previous = select.value;
+  const options = [...new Set(values.filter(Boolean))].sort();
+  select.replaceChildren(new Option('All statuses',''), ...options.map(v => new Option(v,v)));
+  select.value = options.includes(previous) ? previous : '';
+}
+catalogFilter.onchange = () => renderCatalog(0);
 function renderCatalog(index) {
+  statuses(catalogFilter, rows.map(row => row.review));
   const term = fold(search.value.trim());
-  const matchesTerm = row => Object.values(row).flat().some(name => fold(String(name)).includes(term));
+  const matchesTerm = row => (!catalogFilter.value || row.review === catalogFilter.value) && Object.values(row).flat().some(name => fold(String(name)).includes(term));
   const matches = catalogFamilies().filter(family => family.some(matchesTerm));
   page = Math.min(index, Math.max(0, Math.ceil(matches.length / pageSize) - 1));
   const start = page * pageSize;
@@ -90,6 +101,7 @@ next.onclick = () => { renderCatalog(page + 1); search.focus(); };
 let catalogKind;
 function openCatalog(button) {
   if (!actor) return;
+  catalogFilter.value = '';
   catalogKind = button.dataset.go;
   show('catalog');
   document.querySelector('#catalog-title').textContent = button.textContent;
@@ -163,6 +175,74 @@ function addKupuTools(panel, input) {
   input.addEventListener('input', update);
   update();
 }
+function workspace(panel, prefix, layout, controls, read, baseline, groups = new Map()) {
+  const tabs = node('div', '', 'views');
+  const edit = node('div', '', 'editing');
+  const jump = node('aside', '', 'jump');
+  const sections = node('div');
+  const preview = node('div', '', 'preview');
+  const changes = node('div', '', 'changes comparison-grid');
+  const names = new Map();
+  for (const [heading, keys] of Object.entries(layout)) {
+    const section = node('section', '', 'block');
+    section.id = `${prefix}-${sections.childElementCount}`;
+    section.tabIndex = -1;
+    section.append(node('h2', heading));
+    for (const key of keys) {
+      const control = controls.get(key);
+      if (!control) continue;
+      names.set(key, control.querySelector('legend')?.textContent || control.firstChild.textContent);
+      section.append(control);
+      if (key === 'Kupu') addKupuTools(section, control.querySelector('textarea'));
+      if (key === 'Notes') section.append(node('small', 'Website content, not private notes.'));
+      if (key === 'Private Message') section.append(node('small', 'Practice notice for anyone with the unlisted link.'));
+      if (key === 'Video File') section.append(node('small', 'Use a hosted video link or site path, not a file on your device.'));
+    }
+    if (section.childElementCount === 1) continue;
+    const link = node('a', heading);
+    link.href = '#' + section.id;
+    link.onclick = event => { event.preventDefault(); section.focus({preventScroll:true}); section.scrollIntoView(); };
+    jump.append(link);
+    sections.append(section);
+  }
+  edit.append(jump, sections);
+  panel.replaceChildren(tabs, edit, preview, changes);
+  function valueNode(key, value) {
+    const out = node('p');
+    const text = Array.isArray(value) ? value.map(v => key === 'Groups' ? groups.get(v) || 'Unavailable group' : v).join(', ') : value;
+    if (key === 'Kupu' && text) text.split(/\*\*([\s\S]+?)\*\*/g).forEach((s,i) => out.append(i % 2 ? node('strong',s) : s));
+    else out.textContent = text || '—';
+    return out;
+  }
+  function showView(view) {
+    for (const button of tabs.children) button.setAttribute('aria-pressed', String(button.textContent === view));
+    edit.hidden = view !== 'Edit';
+    preview.hidden = view !== 'Preview';
+    changes.hidden = view !== 'Changes';
+    preview.replaceChildren();
+    changes.replaceChildren();
+    if (!edit.hidden) return;
+    const values = read();
+    const before = node('section'), after = node('section');
+    before.append(node('h2', prefix === 'resource' ? 'When opened' : 'Current'));
+    after.append(node('h2', 'Your draft'));
+    const labels = prefix === 'resource' && !changes.hidden ? [...names, ['websiteVisibility', 'Website Visibility']] : names;
+    for (const [key, label] of labels) {
+      if (!preview.hidden && values[key]?.length) preview.append(node('h3', label), valueNode(key, values[key]));
+      if (!changes.hidden && JSON.stringify(values[key]) !== JSON.stringify(baseline[key])) {
+        before.append(node('h3', label), valueNode(key, baseline[key]));
+        after.append(node('h3', label), valueNode(key, values[key]));
+      }
+    }
+    if (!changes.hidden) {
+      if (before.childElementCount > 1) changes.append(before, after);
+      else changes.append(node('p', 'No changes.'));
+    }
+  }
+  for (const view of ['Edit','Preview','Changes']) tabs.append(action(view, () => showView(view)));
+  showView('Edit');
+  return showView;
+}
 function clearRecord() {
   generation++;
   content.replaceChildren();
@@ -206,6 +286,7 @@ function renderRecord(record, path, active) {
   if (!admin && record.kind === 'Group') {
     recordState.textContent = 'Read only · Current content';
     for (const [label, value] of Object.entries(record.fields)) {
+      if (label === 'Image URL') continue;
       const text = label === 'Groups'
         ? record.groups.filter(group => value.includes(group.id)).map(group => group.name).join(', ')
         : value;
@@ -217,13 +298,18 @@ function renderRecord(record, path, active) {
   }
   const fieldsPanel = node('div');
   const readers = new Map();
+  const controls = new Map();
   content.append(fieldsPanel);
   for (const [name, value] of Object.entries(record.fields)) {
-    if (name === 'Groups') {
+    if (Array.isArray(value)) {
       const set = node('fieldset');
-      set.append(node('legend', 'Groups'));
-      const choices = new Map(value.map(id => [id, 'Unavailable group']));
-      for (const group of record.groups) choices.set(group.id, group.name);
+      set.append(node('legend', name));
+      const choices = new Map(value.map(id => [id, name === 'Groups' ? 'Unavailable group' : id]));
+      if (name === 'Groups') {
+        for (const group of record.groups) choices.set(group.id, group.name);
+      } else {
+        for (const option of record.options?.[name] ?? []) choices.set(option, option);
+      }
       const boxes = [];
       for (const [id, text] of choices) {
         const box = node('input');
@@ -236,17 +322,17 @@ function renderRecord(record, path, active) {
         set.append(label);
       }
       readers.set(name, () => boxes.filter(box => box.checked).map(box => box.value));
-      fieldsPanel.append(set);
+      controls.set(name, set);
       continue;
     }
     const label = node('label', name);
     const input = node('textarea');
-    input.rows = name === 'Kupu' ? 10 : 3;
+    input.rows = name === 'Kupu' ? 12 : name.endsWith(' URL') || ['Video File','Name','Artist','Version Name','Source'].includes(name) ? 1 : 3;
     input.value = value;
     label.append(input);
-    fieldsPanel.append(label);
+    controls.set(name, label);
     readers.set(name, () => input.value);
-    if (name === 'Kupu') addKupuTools(fieldsPanel, input);
+
   }
   const readFields = () => Object.fromEntries([...readers].map(([name, read]) => [name, read()]));
   const snapshot = JSON.stringify(readFields());
@@ -263,14 +349,21 @@ function renderRecord(record, path, active) {
     const section = node('section');
     section.append(node('h3', label));
     for (const [name, value] of Object.entries(fields)) {
-      const text = Array.isArray(value) ? value.map(id => groupNames.get(id) || 'Unavailable group').join(', ') : value;
+      const text = Array.isArray(value) ? value.map(id => name === 'Groups' ? groupNames.get(id) || 'Unavailable group' : id).join(', ') : value;
       section.append(node('h4', name), node('pre', text || '—'));
     }
     return section;
   }
   const comparison = node('div', '', 'comparison-grid');
   comparison.append(version('Current', record.current), version('Proposed (saved)', record.fields));
-  content.append(comparison);
+  if (record.recovery || record.status === 'Submitted') content.append(comparison);
+  else workspace(fieldsPanel, 'catalog', {
+    [record.kind === 'Version' ? 'Version details' : record.kind === 'Group' ? 'Group details' : 'Shared details']:
+      ['Name', 'Artist', 'Version Name', 'Source', 'Kaupapa', 'Description'],
+    Classification: ['Category', 'Tags'], Words: ['Kupu', 'Translation', 'Meaning', 'Notes'],
+    Audience: ['Groups', 'Private Message'], Media: ['Audio URL', 'Video URL', 'Video File', 'PDF URL', 'Image URL'],
+    Website: ['Website Description']
+  }, controls, readFields, record.current, groupNames);
   const comment = node('textarea');
   comment.rows = 3;
   const self = !actor.email || !record.submittedBy || actor.email.toLowerCase() === record.submittedBy.toLowerCase();
@@ -391,7 +484,8 @@ async function load() {
     const data = await api('/api/resources');
     resources = data.resources;
     actor = data.actor;
-    renderCards();
+    statuses(resourceFilter, resources.map(item => item.reviewStatus || 'Draft'));
+    filterResources();
   } catch (error) {
     actor = null;
     document.querySelector('#list-state').textContent = `Could not load resources. ${error.message}`;
@@ -402,7 +496,9 @@ async function load() {
 const visibility = document.querySelector('#visibility');
 const visibilityWrap = document.querySelector('#visibility-wrap');
 const savedVisibility = document.querySelector('#saved-visibility');
+let proposalVisibility;
 function renderVisibility(value) {
+  proposalVisibility = value;
   savedVisibility.hidden = !value;
   savedVisibility.textContent = value ? `Saved proposal visibility: ${value}` : '';
   const show = actor?.role === 'admin' && value === '';
@@ -414,7 +510,48 @@ function draftBody() {
   const choice = !visibilityWrap.hidden && visibility.value;
   return JSON.stringify({ fields: fields(), ...(choice ? { websiteVisibility: choice } : {}) });
 }
-async function openResource(id){current=null;confirmedBody=null;renderVisibility();saveState.textContent='Loading…';show('edit');try{const data=await api(`/api/resources/${encodeURIComponent(id)}?view=edit`);current=data;for(const [name,value] of Object.entries(data.fields)){const control=form.elements.namedItem(name);if(control)control.value=Array.isArray(value)?value.join(', '):value;}currentHash=data.hash;renderVisibility(data.proposed?.websiteVisibility);confirmedBody=draftBody();saveState.textContent='No unsaved changes';}catch(error){saveState.textContent=`Could not load this resource. ${error.message}`;}}
+let resourceRequest = 0;
+async function openResource(id) {
+  const request = ++resourceRequest;
+  current = confirmedBody = null;
+  document.querySelector('#edit-title').textContent = 'Edit resource';
+  renderVisibility();
+  const panel = document.querySelector('#resource-fields');
+  panel.hidden = true;
+  saveState.textContent = 'Loading…';
+  show('edit');
+  try {
+    const data = await api(`/api/resources/${encodeURIComponent(id)}?view=edit`);
+    if (request !== resourceRequest) return;
+    const controls = new Map();
+    for (const name of Object.keys(fields())) {
+      const control = form.elements.namedItem(name);
+      const value = data.fields[name] ?? '';
+      control.value = Array.isArray(value) ? value.join(', ') : value;
+      if (control.closest) controls.set(name, control.closest('label'));
+    }
+    renderVisibility(data.proposed?.websiteVisibility);
+    if (controls.size) {
+      const readResource = () => ({ ...fields(), websiteVisibility: visibility.value || proposalVisibility });
+      const select = workspace(panel, 'resource', {
+        'Resource details': ['name','englishTitle','summary'], Content: ['websiteBodyMarkdown'],
+        Website: ['websiteDescription','keywords','tags']
+      }, controls, readResource, readResource());
+      visibility.onchange = () => {
+        if (!panel.querySelector('.changes').hidden) select('Changes');
+      };
+      form.elements.namedItem('name').oninvalid = () => select('Edit');
+      document.querySelector('#edit-title').textContent = data.fields.name || 'Edit resource';
+    }
+    panel.hidden = false;
+    current = data;
+    currentHash = data.hash;
+    confirmedBody = draftBody();
+    saveState.textContent = 'No unsaved changes';
+  } catch (error) {
+    if (request === resourceRequest) saveState.textContent = `Could not load this resource. ${error.message}`;
+  }
+}
 const fields=()=>({name:form.name.value,englishTitle:form.englishTitle.value,summary:form.summary.value,websiteDescription:form.websiteDescription.value,keywords:form.keywords.value,tags:form.tags.value.split(',').map(v=>v.trim()).filter(Boolean),websiteBodyMarkdown:form.websiteBodyMarkdown.value});
 let confirmedBody = null;
 form.addEventListener('input',()=>saveState.textContent='Unsaved changes');
@@ -480,7 +617,13 @@ submitButton.addEventListener('click', async () => {
     setSaving(false);
   }
 });
-document.querySelector('#search').addEventListener('input',event=>{const q=event.target.value.toLocaleLowerCase();renderCards(resources.filter(item=>`${item.name} ${item.englishTitle} ${item.summary}`.toLocaleLowerCase().includes(q)));});
+function filterResources() {
+  const query = (document.querySelector('#search').value || '').toLocaleLowerCase();
+  renderCards(resources.filter(item => (!resourceFilter.value || (item.reviewStatus || 'Draft') === resourceFilter.value) &&
+    `${item.name} ${item.englishTitle} ${item.summary}`.toLocaleLowerCase().includes(query)));
+}
+resourceFilter.onchange = filterResources;
+document.querySelector('#search').addEventListener('input', filterResources);
 function renderReview(){const queue=resources.filter(item=>item.reviewStatus==='Under Review'&&item.submitted);document.querySelector('#review-state').textContent=queue.length?`${queue.length} awaiting review`:'Nothing is waiting for review';reviewList.innerHTML=queue.map(item=>`<article class="card"><h2>${escape(item.name)}</h2><p>${escape(item.summary)}</p><button type="button" data-review="${escape(item.id)}">Review changes</button></article>`).join('');reviewList.querySelectorAll('[data-review]').forEach(button=>button.addEventListener('click',()=>openReview(button.dataset.review)));}
 async function openReview(id) {
   try {

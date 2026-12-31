@@ -23,6 +23,8 @@ function fixture(source = groups) {
   const page = { id, parent: { data_source_id: source }, properties: props };
   const pending: any[] = [], logs: any[] = [], patches: any[] = [], calls: string[] = [];
   const flags = { cursorFault: '', logStatus: 0, patchStatus: 0, drop: false, failDispatch: true, dropLog: false };
+  const multi = (...names: string[]) => ({ type: 'multi_select', multi_select: { options: names.map(name => ({ name, color: 'red' })) } });
+  const schema = { Category: multi('Z', 'A'), Tags: multi('One', 'Two') };
   const fetcher: typeof fetch = async (url, init) => {
     const path = new URL(String(url)).pathname;
     calls.push(path);
@@ -51,6 +53,7 @@ function fixture(source = groups) {
       else logs.unshift(row);
       return Response.json(row);
     }
+    if (path === `/v1/data_sources/${songs}`) return Response.json({ properties: schema });
     if (path === `/v1/data_sources/${groups}`) return Response.json({ properties: { 'Editor State': { type: 'rich_text', id: 'state' } } });
     if (path === `/v1/data_sources/${groups}/query`) return Response.json({ results: [], has_more: false });
     if (path === '/repos/owner/repo/actions/workflows/import-notion-waiata.yml/dispatches') {
@@ -68,7 +71,7 @@ function fixture(source = groups) {
     }), env);
     return { code: response.status, ...await response.json<any>() };
   }
-  return { id, props, page, pending, logs, patches, calls, request, flags };
+  return { id, props, page, pending, logs, patches, calls, request, flags, schema };
 }
 
 it.each(['reader', 'other'])('returns only current read-only content for %s', async user => {
@@ -102,7 +105,7 @@ it('reads only editable fields and a stable revision', async () => {
   const f = fixture();
   const first = await f.request();
   expect(first).toMatchObject({ code: 200, kind: 'Group', status: 'Current', name: 'Old', history: [], visibility: 'Public' });
-  expect(first.fields).toEqual({ Name: 'Old', Description: '', 'Website Description': '' });
+  expect(first.fields).toEqual({ Name: 'Old', Description: '', 'Website Description': '', 'Image URL': '' });
   expect(first.current).toEqual(first.fields);
   expect((await f.request()).revision).toEqual(first.revision);
 });
@@ -291,6 +294,101 @@ it('rejects tampered submission and canonical drift even after reopening', async
   f.logs.length = 0;
   expect((await f.request(op(await f.request(), 'approve'), 'b')).code).toBe(409);
   expect(f.patches).toHaveLength(2);
+});
+
+it('exposes fresh options through replay and approval, validating order against schema', async () => {
+  const f = songFixture('Waiata');
+  const options = { Category: ['Z', 'A'], Tags: ['One', 'Two'] };
+  const record = await f.request(undefined, 'reader');
+  expect(record.options).toEqual(options);
+  const fields = { Category: ['A', 'Z'], Tags: ['Two', 'One'] };
+  const body = { ...op(record, 'save'), fields };
+  expect((await f.request({ ...body, fields: { Tags: ['New'] } }, 'reader')).code).toBe(400);
+  const draft = await f.request(body, 'reader');
+  const replay = await f.request(body, 'reader');
+  const submitted = await f.request(op(draft, 'submit'), 'reader');
+  const approve = op(submitted, 'approve');
+  const removed = f.schema.Tags.multi_select.options.pop()!;
+  expect((await f.request(approve)).code).toBe(400);
+  expect(f.patches).toHaveLength(2);
+  f.schema.Tags.multi_select.options.push(removed);
+  const approved = await f.request(approve);
+  for (const response of [draft, replay, submitted, approved, await f.request()]) {
+    expect(response.options).toEqual(options);
+    expect(response.fields).toMatchObject(fields);
+  }
+  expect(approved.current).toMatchObject(fields);
+  expect(f.props.Tags.multi_select).toEqual([{ name: 'Two' }, { name: 'One' }]);
+  expect(f.props['Submitted Hash'].rich_text[0].text.content).toBe(await catalogHash(f.page, 'Waiata'));
+});
+
+it.each(['Category', 'Tags'] as const)('allows correction when a proposed %s option is deleted after submission', async field => {
+  const f = songFixture('Waiata');
+  const options = f.schema[field].multi_select.options;
+  const fields = { [field]: [options[1].name] };
+  const draft = await f.request({ ...op(await f.request(), 'save'), fields }, 'reader');
+  const submitted = await f.request(op(draft, 'submit'), 'reader');
+  expect(submitted.status).toBe('Submitted');
+  options.pop();
+  expect((await f.request(op(submitted, 'approve'))).code).toBe(400);
+  expect(f.patches).toHaveLength(2);
+
+  const comment = 'Replace the removed option';
+  const returned = await f.request(op(submitted, 'changes', comment));
+  expect(returned).toMatchObject({ code: 200, status: 'Changes Requested', fields });
+  expect(returned.history[0]).toMatchObject({ action: 'catalog changes', actor: 'a@example.org', comment });
+  expect(f.patches[2]).not.toHaveProperty(field);
+  const corrected = { [field]: [options[0].name] };
+  const revised = await f.request({ ...op(returned, 'save'), fields: corrected }, 'reader');
+  expect(revised.status).toBe('Draft');
+  expect(await f.request(op(revised, 'submit'), 'reader')).toMatchObject({ status: 'Submitted', fields: corrected });
+});
+
+it('fails closed on unsafe schema options and preserves options on audit recovery', async () => {
+  const f = songFixture('Waiata');
+  const record = await f.request(undefined, 'reader');
+  const body = { ...op(record, 'save'), fields: { Tags: ['Two'] } };
+  f.schema.Tags.multi_select.options.push({ name: '<script>', color: 'red' });
+  expect((await f.request(body, 'reader')).code).toBe(409);
+  expect(f.patches).toHaveLength(0);
+  f.schema.Tags.multi_select.options.pop();
+  f.flags.logStatus = 429;
+  expect((await f.request(body, 'reader')).code).toBe(429);
+  f.flags.logStatus = 0;
+  const { recovery } = await f.request(undefined, 'reader');
+  const recovered = await f.request({ action: 'recover', recovery }, 'reader');
+  expect(recovered.options).toEqual(record.options);
+  expect(recovered.fields.Tags).toEqual(['Two']);
+  expect(recovered).not.toHaveProperty('history');
+  expect(f.patches).toHaveLength(1);
+});
+
+it('round trips Version media and practice notice through independent approval', async () => {
+  const f = songFixture('Version');
+  const fields = { Notes: 'Notes', 'Private Message': 'Practice only', 'Video File': '/video.mp4',
+    'Video URL': 'https://example.org/watch', 'Audio URL': '/audio.mp3', 'Image URL': '/cover.png', 'PDF URL': '/sheet.pdf' };
+  const draft = await f.request({ ...op(await f.request(), 'save'), fields }, 'other');
+  const submitted = await f.request(op(draft, 'submit'), 'other');
+  expect(submitted.current['Private Message']).toBe('');
+  const approved = await f.request(op(submitted, 'approve'));
+  expect(approved.current).toMatchObject(fields);
+  expect(approved.visibility).toBe('Unlisted');
+  expect((await f.request()).fields).toMatchObject(fields);
+});
+
+it('keeps legacy Group drafts and limits image access to admins', async () => {
+  const f = fixture();
+  f.props['Image URL'] = { url: '/existing.png' };
+  const fields = { Name: 'Legacy', Description: '', 'Website Description': '' };
+  f.props['Editor State'] = { rich_text: [{ plain_text: 'Draft' }] };
+  f.props['Editor Proposal'] = { rich_text: [{ plain_text: JSON.stringify({ fields, token: 'old', base: await catalogHash(f.page, 'Group') }) }] };
+  const record = await f.request();
+  expect(record.fields).toEqual({ ...fields, 'Image URL': '/existing.png' });
+  expect((await f.request(undefined, 'reader')).fields).not.toHaveProperty('Image URL');
+  const draft = await f.request({ ...op(record, 'save'), fields: { 'Image URL': '/new.png' } });
+  const approved = await f.request(op(await f.request(op(draft, 'submit')), 'approve'), 'b');
+  expect(approved.current['Image URL']).toBe('/new.png');
+  expect(approved.current.Name).toBe('Legacy');
 });
 
 function songFixture(kind: string) {

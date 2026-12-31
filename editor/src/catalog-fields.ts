@@ -2,13 +2,19 @@ import { hashFields } from './workflows';
 
 type Fields = Record<string, string | string[]>;
 
-function allowed(kind: string): string[] {
+export function legacyFields(kind: string): string[] {
   switch (kind) {
     case 'Waiata': return ['Name', 'Artist', 'Website Description'];
     case 'Group': return ['Name', 'Description', 'Website Description'];
     case 'Version': return ['Version Name', 'Website Description', 'Source', 'Kaupapa', 'Kupu', 'Translation', 'Meaning', 'Groups'];
     default: throw new Error('Unknown catalog kind');
   }
+}
+
+function allowed(kind: string): string[] {
+  const extra = kind === 'Waiata' ? ['Category', 'Tags'] : kind === 'Group' ? ['Image URL'] :
+    ['Notes', 'Audio URL', 'Video URL', 'Image URL', 'PDF URL', 'Video File', 'Private Message'];
+  return [...legacyFields(kind), ...extra];
 }
 
 function content(item: any): string {
@@ -34,21 +40,31 @@ function kupu(parts: any[]) {
   return { marked: marked + chars.slice(cursor).join(''), ranges };
 }
 
+export type SongOptions = { Category: string[]; Tags: string[] };
+
 function propertyType(name: string) {
+  if (name.endsWith(' URL')) return 'url';
+  if (name === 'Category' || name === 'Tags') return 'multi_select';
   return name === 'Name' ? 'title' : name === 'Groups' ? 'relation' : 'rich_text';
 }
 
 export function catalogFields(page: any, kind: string): Fields {
   const fields: Fields = {};
   for (const name of allowed(kind)) {
-    const parts = page.properties[name]?.[propertyType(name)] ?? [];
-    fields[name] = name === 'Groups' ? parts.map((item: any) => item.id)
+    const type = propertyType(name);
+    if (type === 'url') {
+      fields[name] = page.properties[name]?.url ?? '';
+      continue;
+    }
+    const parts = page.properties[name]?.[type] ?? [];
+    fields[name] = name === 'Category' || name === 'Tags' ? parts.map((item: any) => item.name)
+      : name === 'Groups' ? parts.map((item: any) => item.id)
       : name === 'Kupu' ? kupu(parts).marked : parts.map(content).join('');
   }
   return fields;
 }
 
-function assertSafe(value: string) {
+export function assertSafe(value: string) {
   if (value.length > 200000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value)) throw new Error('Invalid text');
   // Decode for validation only. A literal percent must not mask an encoded scheme.
   let check = value;
@@ -59,6 +75,27 @@ function assertSafe(value: string) {
       .replace(/[\s\x00-\x1f]/g, '');
     if (/[<>]|\{[{%]|(?:javascript|vbscript|data):/i.test(check)) throw new Error('Unsafe catalog text');
   }
+}
+
+// Match safe_external_url, but reject browser normalization and HTML attribute escapes.
+function assertMedia(value: string) {
+  if (!value) return;
+  assertSafe(value);
+  if (value.length > 2000 || /\s/.test(value) || !/^(?:\/(?!\/)|https?:\/\/[^/?#])/i.test(value)) {
+    throw new Error('Invalid media URL');
+  }
+  const parsed = new URL(value, 'https://catalog.invalid');
+  if (parsed.username || parsed.password) throw new Error('Invalid media credentials');
+  let check = value;
+  for (let i = 0; i < 5; i++) {
+    if (/[\x00-\x1f\x7f<>"'`\\{}]|&(?:#|[a-z]+;)|^\/\/|(?:^|\/)\.{1,2}(?:[/?#]|$)/i.test(check)) {
+      throw new Error('Unsafe media URL');
+    }
+    const next = check.replace(/%([\da-f]{2})/gi, (_, n) => String.fromCharCode(parseInt(n, 16)));
+    if (next === check) return;
+    check = next;
+  }
+  throw new Error('Excessive media encoding');
 }
 
 function unsupported(part: any, isKupu: boolean) {
@@ -81,20 +118,34 @@ function textItems(value: string, isKupu: boolean) {
   return items;
 }
 
-export function catalogPatch(page: any, kind: string, fields: Fields, groups: { id: string; name: string }[]): Record<string, any> {
+export function catalogPatch(page: any, kind: string, fields: Fields, groups: { id: string; name: string }[], options?: SongOptions): Record<string, any> {
   const before = catalogFields(page, kind);
   const changes: Record<string, any> = {};
   for (const [name, value] of Object.entries(fields)) {
     if (!Object.hasOwn(before, name)) throw new Error('Field not editable');
     const type = propertyType(name);
     const property = page.properties[name];
+    if (type === 'url') {
+      if (typeof value !== 'string' || (property && property.url !== null && typeof property.url !== 'string')) {
+        throw new Error('Expected URL');
+      }
+      assertMedia(value);
+      if (before[name] !== value) changes[name] = { url: value || null };
+      continue;
+    }
     if (property?.has_more || (property && !Array.isArray(property[type]))) throw new Error('Incomplete property');
-    if (name === 'Groups') {
+    if (name === 'Category' || name === 'Tags') {
+      if (!Array.isArray(value) || value.length > 100 || new Set(value).size !== value.length ||
+          value.some(item => !options?.[name].includes(item))) throw new Error('Invalid selection');
+      value.forEach(assertSafe);
+      if (JSON.stringify(before[name]) !== JSON.stringify(value)) changes[name] = { multi_select: value.map(name => ({ name })) };
+    } else if (name === 'Groups') {
       if (!Array.isArray(value) || value.length > 100 || new Set(value).size !== value.length ||
           value.some(id => !id || !groups.some(group => group.id === id))) throw new Error('Invalid group selection');
       if (JSON.stringify(before.Groups) !== JSON.stringify(value)) changes.Groups = { relation: value.map(id => ({ id })) };
     } else {
       if (typeof value !== 'string') throw new Error('Expected text');
+      if (name === 'Video File') assertMedia(value);
       if (before[name] === value) continue;
       if (property?.[type].some((item: any) => unsupported(item, name === 'Kupu'))) {
         throw new Error('Unsupported Notion formatting');

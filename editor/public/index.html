@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Rauemi editor</title>
-  <link rel="stylesheet" href="/styles.css?v=catalog4">
-  <script src="/app.js?v=catalog6" type="module"></script>
+  <link rel="stylesheet" href="/styles.css?v=workspace1">
+  <script src="/app.js?v=workspace1" type="module"></script>
 </head>
 <body>
-  <header><div><strong>Rauemi</strong><span>Resource editor</span></div><nav>
+  <header><div><strong>Ō Wairoa Whānau</strong><span>Editing workspace</span></div><nav>
     <button type="button" data-go="list">Resources</button>
     <button type="button" data-go="review">Review queue</button>
     <button type="button" data-go="waiata" hidden>Waiata</button>
@@ -20,6 +20,7 @@
     <section data-screen="catalog" class="screen" aria-labelledby="catalog-title">
       <h1 id="catalog-title"></h1>
       <label>Search names and related names<input id="catalog-search" type="search" autocomplete="off"></label>
+      <select aria-label="Catalog status" id="catalog-filter"></select>
       <p id="catalog-state" class="state" role="status"></p>
       <div id="catalog-list" class="cards"></div>
       <div id="catalog-pages" hidden>
@@ -36,6 +37,7 @@
     <section data-screen="list" class="screen active" aria-labelledby="list-title">
       <h1 id="list-title">Resources</h1>
       <label>Search resources<input id="search" type="search" autocomplete="off" placeholder="Search by name"></label>
+      <select aria-label="Resource status" id="resource-filter"></select>
       <p id="list-state" class="state" aria-live="polite">Loading resources…</p>
       <div id="resource-list" class="cards"></div>
     </section>
@@ -53,6 +55,7 @@
           </select></label>
           <small>Save your choice, then submit for review. Unlisted is not private.</small>
         </div>
+        <div id="resource-fields">
         <label>Name<input name="name" required maxlength="200"></label>
         <label>English title<input name="englishTitle" maxlength="200"></label>
         <label>Summary<textarea name="summary" rows="4"></textarea></label>
@@ -60,6 +63,7 @@
         <label>Keywords<input name="keywords" placeholder="Separate with commas"></label>
         <label>Tags<input name="tags" placeholder="Separate with commas"></label>
         <label>Website body<textarea name="websiteBodyMarkdown" rows="16" spellcheck="true"></textarea></label>
+        </div>
         <div class="sticky-actions"><span id="save-state" class="state" aria-live="polite">No unsaved changes</span><button class="secondary" id="submit" type="button">Submit for review</button><button id="save" type="submit">Save changes</button></div>
       </form>
     </section>

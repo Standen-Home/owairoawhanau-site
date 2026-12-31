@@ -22,10 +22,16 @@ async function exercise(width) {
     groups: [{ ...groups[0], waiata: ['Original'] }],
   };
   const actor = { role: 'editor', email: 'test@example.org' };
+  const media = { 'Version Name': 'Copy', Source: 'Book', Kaupapa: 'Practice', Notes: '  A\n\nB',
+    'Audio URL': '/sound.mp3', 'Video URL': 'https://example.org/watch', 'Image URL': '/cover.jpg',
+    'PDF URL': '/words.pdf', 'Video File': '/video.mp4', 'Private Message': '<img> for practice',
+    Translation: 'First\nSecond', Meaning: 'Meaning', 'Website Description': 'Description' };
+  const shared = { Category: ['Legacy', 'A'], Tags: ['Old'] };
   const detail = id => ({ id, kind: { w: 'Waiata', v: 'Version', g: 'Group' }[id],
     name: id, revision: 'r1', status: 'Draft', visibility: 'Unlisted', groups,
-    fields: id === 'g' ? { Description: 'Example' } : { Kupu: 'Test\n\n<img>', Groups: ['g'] },
-    current: { Kupu: 'Before', Groups: ['h'] }, history: [{ actor: 'Tester', action: 'Saved', at: 'Today', comment: '<note>' }] });
+    options: { Category: ['A', 'B'], Tags: ['Old', '<tag>'] },
+    fields: id === 'g' ? { Description: 'Example', 'Image URL': '/group.png' } : { ...(id === 'w' ? shared : media), Kupu: 'Test\n\n<img>', Groups: ['g'] },
+    current: { ...(id === 'w' ? shared : {}), Kupu: 'Before', Groups: ['h'] }, history: [{ actor: 'Tester', action: 'Saved', at: 'Today', comment: '<note>' }] });
   let release, failSave = false, delayVersion = false, finishVersion;
   const late = new Promise(resolve => { finishVersion = resolve; });
   const pending = new Promise(resolve => { release = resolve; });
@@ -37,7 +43,11 @@ async function exercise(width) {
     const path = new URL(request.url()).pathname;
     if (['/', '/app.js', '/styles.css'].includes(path))
       return route.fulfill({ path: 'public' + (path === '/' ? '/index.html' : path) });
-    if (path === '/api/resources') return route.fulfill({ json: { actor, resources: [] } });
+    if (path === '/api/resources') return route.fulfill({ json: { actor, resources: [{id:'r', name:'Guide',reviewStatus:'Approved'}] } });
+    if (path === '/api/resources/r') {
+      if (request.method() === 'PATCH') return route.fulfill({ json: { hash: 'saved' } });
+      return route.fulfill({json:{id:'r',proposed:{websiteVisibility:''},fields:{name:'Guide',tags:['One'],websiteBodyMarkdown:'Start'}}});
+    }
     if (path === '/api/catalog') {
       if (saved.status === 'Approved') await refreshing;
       return route.fulfill({ json: catalog });
@@ -62,7 +72,7 @@ async function exercise(width) {
         const original = detail(path.at(-1));
         assert.equal(body.action, 'save');
         assert.equal(body.revision, original.revision);
-        assert.deepEqual(body.fields, original.id === 'g' ? { Description: 'Updated' } : { Kupu: 'Version text', Groups: ['g'] });
+        assert.deepEqual(body.fields, original.id === 'g' ? { Description: 'Updated', 'Image URL': '/new.png' } : { ...media, 'Video File': '/new.mp4', Kupu: 'Version text', Groups: ['g'] });
         return route.fulfill({ json: { ...original, fields: body.fields, revision: 'new', message: 'Saved fixture' } });
       }
       if (failSave) {
@@ -89,15 +99,71 @@ async function exercise(width) {
   });
   const button = name => page.getByRole('button', { name, exact: true });
   const field = name => page.getByLabel(name, { exact: true });
+  const shot = async name => {
+    if (process.env.UI_SHOTS) await page.screenshot({ path: `${process.env.UI_SHOTS}/${name}-${width}.png` });
+  };
   const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.goto('https://fixture.invalid/');
-  await page.getByText('No resources found').waitFor();
+  await field('Resource status').selectOption('Approved');
+  await button('Edit').click();
+  await field('Website body').fill('New text');
+  await button('Preview').click();
+  await page.getByText('New text').waitFor();
+  await button('Changes').click();
+  await page.getByText('Start').waitFor();
+  await button('Edit').click();
+  assert.equal(await field('Website body').inputValue(), 'New text');
+  await fits();
+  const heading = page.locator('#edit-title');
+  assert.equal(await heading.innerText(), 'Guide');
+  await page.locator('[data-screen="edit"] .back').click();
+  const resourceRequest = Promise.withResolvers();
+  await page.route('**/api/resources/r?*', resourceRequest.resolve, { times: 1 });
+  await button('Edit').click();
+  const failed = await resourceRequest.promise;
+  const loadingTitle = await heading.innerText();
+  await failed.fulfill({ json: { refreshRequired: true } });
+  await page.getByText(/Could not load this resource/).waitFor();
+  assert.deepEqual([loadingTitle, await heading.innerText()], ['Edit resource', 'Edit resource']);
+
+  actor.role = 'admin';
+  await page.reload();
+  await button('Edit').click();
+  await button('Changes').click();
+  const resourceDiff = page.locator('#resource-fields .changes');
+  assert.equal(await resourceDiff.innerText(), 'No changes.');
+  for (const choice of ['Public', 'Unlisted']) {
+    await page.locator('#visibility').selectOption(choice);
+    assert.deepEqual(await resourceDiff.locator('h3, p').allTextContents(), ['Website Visibility', '—', 'Website Visibility', choice]);
+  }
+  await button('Save changes').click();
+  await page.getByText('Saved — under review').waitFor();
+  await button('Edit').click();
+  await button('Changes').click();
+  assert.deepEqual(await resourceDiff.locator('p').allTextContents(), ['—', 'Unlisted']);
+
   for (const role of ['editor', 'approver']) {
     actor.role = role;
     await page.reload();
     await button('Waiata').click();
     await button('Copy').click();
     await button('Open Copy').click();
+    await field('Kupu').waitFor();
+    await fits();
+    await shot('version');
+    assert.equal(await page.locator('header').evaluate(el => getComputedStyle(el).position), width > 880 ? 'sticky' : 'static');
+    await page.getByRole('link', { name: 'Media' }).click();
+    assert.ok(await page.getByRole('heading', { name: 'Media' }).evaluate(el => el.getBoundingClientRect().top < 250));
+    assert.ok(await button('Save draft').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+    await shot('media');
+    await field('Kupu').fill('**Ō**\n\n<img>');
+    await button('Preview').click();
+    assert.equal(await page.locator('.preview strong').textContent(), 'Ō');
+    assert.equal(await page.locator('.preview img').count(), 0);
+    await button('Changes').click();
+    assert.match(await page.locator('.changes').innerText(), /Ō/);
+    await button('Edit').click();
+    assert.equal(await field('Kupu').inputValue(), '**Ō**\n\n<img>');
     await field('Kupu').fill('Edited text');
     await button('Save draft').click();
     await button('Submit for review').click();
@@ -108,6 +174,7 @@ async function exercise(width) {
     await button('Groups').click();
     await button('Open Tōpū').click();
     await page.locator('#record-content').getByText('Example').waitFor();
+    assert.doesNotMatch(await page.locator('#record-content').innerText(), /group.png/);
     assert.equal(await button('Save draft').count(), 0);
   }
   reads.length = 0;
@@ -119,6 +186,9 @@ async function exercise(width) {
   await button('Waiata').click();
   await button('Open Original').waitFor();
   assert.equal(await page.locator('#catalog-list article').count(), 1);
+  await field('Catalog status').selectOption('Draft');
+  await button('Open Copy').waitFor();
+  await field('Catalog status').selectOption('');
   await button('Copy').click();
   await button('Open Copy').waitFor();
   await button('Main').click();
@@ -129,6 +199,7 @@ async function exercise(width) {
   assert.equal(await field('Kupu').inputValue(), 'Test\n\n<img>');
   assert.ok(await field('Tōpū').isChecked());
   assert.deepEqual(reads, ['/api/catalog/v']);
+  await field('Video File').fill('/new.mp4');
   await field('Kupu').fill('Version text');
   await button('Save draft').click();
   await page.getByText('Saved fixture').waitFor();
@@ -138,6 +209,7 @@ async function exercise(width) {
   await button('Groups').click();
   await button('Open Tōpū').click();
   assert.equal(await field('Description').inputValue(), 'Example');
+  await field('Image URL').fill('/new.png');
   await field('Description').fill('Updated');
   await button('Save draft').click();
   await page.getByText('Saved fixture').waitFor();
@@ -159,6 +231,10 @@ async function exercise(width) {
   await button('Bold selection').click();
   assert.equal(await kupu.inputValue(), 'Test\n\n<img>');
   const submit = button('Submit for review');
+  assert.ok(await field('Legacy').isChecked());
+  await field('B').check();
+  await field('Old').uncheck();
+  await field('<tag>').check();
   await field('Second').check();
   await kupu.fill('New\n\n**Text**');
   assert.ok(await submit.isDisabled());
@@ -170,13 +246,15 @@ async function exercise(width) {
   await page.getByText('Done: save').waitFor();
   assert.equal(writes.length, 1);
   assert.deepEqual(writes[0], { action: 'save', revision: 'r1', comment: '', key: writes[0].key,
-    fields: { Kupu: 'New\n\n**Text**', Groups: ['g', 'h'] } });
+    fields: { Category: ['Legacy', 'A', 'B'], Tags: ['<tag>'], Kupu: 'New\n\n**Text**', Groups: ['g', 'h'] } });
   await submit.click();
   await page.getByText('Done: submit').waitFor();
   assert.deepEqual(writes[1], { action: 'submit', revision: 'r2', comment: '', key: writes[1].key });
   const comparison = page.locator('#record-content .comparison-grid section');
   assert.match(await comparison.first().innerText(), /Current[\s\S]*Before[\s\S]*Second/);
   assert.match(await comparison.last().innerText(), /Proposed[\s\S]*New[\s\S]*Tōpū/);
+  assert.match(await comparison.last().innerText(), /Legacy, A, B[\s\S]*<tag>/);
+  assert.equal(await comparison.locator('tag').count(), 0);
   await page.getByText(/Tester.*Saved.*<note>/).waitFor();
   await fits();
   const approve = button('Approve'), changes = button('Request changes');

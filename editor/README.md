@@ -53,6 +53,13 @@ npx wrangler secret put GITHUB_TOKEN
 
 `ROLE_CONFIG_JSON` uses exact, lowercased emails in `editor`, `approver`, and `admin` arrays. Only elevated roles need individual entries in production. The local test bypass still requires an explicit entry. Start from `role-config.example.json`.
 
+## Editing content
+
+- On the main Waiata page, set the shared name, artist, categories, tags and website description. Categories and tags come from the Waiata data source, not the Resources list.
+- Choose the relevant version to edit its name, source, kaupapa, kupu, translation, meaning, notes, groups, practice notice, website description and media links. Notes are website content, not private editorial comments. The unlisted notice is for visitors with the link. Unlisted pages are not secure.
+- Use the audio, video, PDF and image fields for links to existing media. Video File refers to a hosted video, not a device file or an upload. Image URL is metadata and does not by itself add an image to the public page layout.
+- Save the draft before submitting. Admin approval is still required for Waiata and version changes. Only admins edit Groups. Resources keep their separate review workflow. The editor does not grant access to internal workflow properties, change destination paths or move versions between Waiata.
+
 ## Required Notion schema
 
 The Resource data source must have: `Name` (title); `English Title`, `Summary`, `Website Description`, `Keywords`, `Website Body Markdown`, `Website Path`, `Website Slug`, and `Submitted Hash` (rich text); `Tags` (multi-select); `Website Visibility` (select); `Review Status` (select or status); `Featured` (checkbox); `Display Order` (number); `Submitted By Email` (email); and `Submitted At` (date). The submitted SHA-256 hash covers every publishable field, including path, slug, visibility, featured state, and display order. The importer independently recalculates this hash and refuses to publish any terminal approval whose stored hash does not match.

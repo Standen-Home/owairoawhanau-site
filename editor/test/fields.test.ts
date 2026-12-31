@@ -13,11 +13,12 @@ const properties = {
 const page = { properties };
 
 it('projects only the rendered human fields by record type', () => {
-  expect(catalog.catalogFields(page, 'Waiata')).toEqual({ Name: 'Sample', Artist: '', 'Website Description': '' });
-  expect(catalog.catalogFields(page, 'Group')).toEqual({ Name: 'Sample', Description: '', 'Website Description': '' });
+  expect(catalog.catalogFields(page, 'Waiata')).toEqual({ Name: 'Sample', Artist: '', 'Website Description': '', Category: [], Tags: [] });
+  expect(catalog.catalogFields(page, 'Group')).toEqual({ Name: 'Sample', Description: '', 'Website Description': '', 'Image URL': '' });
   expect(catalog.catalogFields(page, 'Version')).toEqual({
     'Version Name': '', 'Website Description': '', Source: '', Kaupapa: '', Kupu: 'A😀**BC**',
-    Translation: '', Meaning: '', Groups: ['g1'],
+    Translation: '', Meaning: '', Groups: ['g1'], Notes: 'Internal', 'Private Message': '',
+    'Audio URL': '', 'Video URL': '', 'PDF URL': '', 'Image URL': '', 'Video File': '',
   });
   expect(() => catalog.catalogFields(page, 'constructor')).toThrow();
 });
@@ -25,6 +26,43 @@ it('projects only the rendered human fields by record type', () => {
 const groups = [{ id: 'g1', name: 'First' }, { id: 'g2', name: 'Second' }];
 const edit = (fields: Record<string, string | string[]>, target: any = page, kind = 'Version') =>
   catalog.catalogPatch(target, kind, fields, groups);
+
+it('preserves selection order and validates exact multi-select names', () => {
+  const options = { Category: ['A', 'B'], Tags: ['Red', 'Blue'] };
+  const fields = { Category: ['B', 'A'], Tags: ['Blue'] };
+  const patch = catalog.catalogPatch(page, 'Waiata', fields, groups, options);
+  expect(patch).toEqual({ Category: { multi_select: [{ name: 'B' }, { name: 'A' }] }, Tags: { multi_select: [{ name: 'Blue' }] } });
+  const target = { properties: patch };
+  expect(catalog.catalogFields(target, 'Waiata')).toMatchObject(fields);
+  expect(catalog.catalogPatch(target, 'Waiata', fields, groups, options)).toEqual({});
+  expect(catalog.catalogPatch(target, 'Waiata', { Tags: [] }, groups, options)).toEqual({ Tags: { multi_select: [] } });
+  for (const Tags of ['Red', ['red'], ['Red', 'Red'], ['A'], ['']]) {
+    expect(() => catalog.catalogPatch(page, 'Waiata', { Tags }, groups, options)).toThrow();
+  }
+});
+
+it('maps media, notes and practice notice to the importer property types and clears URLs', () => {
+  const media = 'https://example.org/song?a=1&b=2';
+  for (const key of ['Audio URL', 'Video URL', 'Image URL', 'PDF URL']) {
+    const patch = edit({ [key]: media });
+    expect(patch).toEqual({ [key]: { url: media } });
+    expect(catalog.catalogFields({ properties: patch }, 'Version')[key]).toBe(media);
+    expect(edit({ [key]: '' }, { properties: patch })).toEqual({ [key]: { url: null } });
+  }
+  expect(edit({ 'Image URL': '/images/a.jpg' }, page, 'Group')).toEqual({ 'Image URL': { url: '/images/a.jpg' } });
+  for (const key of ['Notes', 'Video File', 'Private Message']) {
+    const value = key === 'Video File' ? '/practice/a%20b.mp4' : 'Kia ora';
+    expect(edit({ [key]: value })).toEqual({ [key]: { rich_text: [text(value)] } });
+    expect(() => edit({ [key]: '{{ site }}' })).toThrow();
+  }
+});
+
+it('rejects unsafe media including encoded path escapes', () => {
+  for (const value of ['//host', '/\\evil', '/%252fhost', '/..%2fa', '/%2e%2e/x', '/a/../b', '/&#47;evil',
+    '/x"onclick=', '/a%0ab', 'https:///foo', 'https://user@host', 'video.mp4', 'javascript:x', 'ftp://x', '/{{site}}']) {
+    for (const key of ['Video File', 'Audio URL']) expect(() => edit({ [key]: value }), value).toThrow();
+  }
+});
 
 it('only emits changed properties and round trips Kupu formatting', () => {
   const fields = catalog.catalogFields(page, 'Version');
@@ -37,7 +75,7 @@ it('only emits changed properties and round trips Kupu formatting', () => {
 });
 
 it('rejects out-of-scope fields, invalid selections and incomplete relations', () => {
-  for (const key of ['Name', 'Artist', 'Private Message', 'Website Visibility', 'Version Slug', 'Default Version', 'Audio URL', 'Notes', 'Everyone Lyrics', '__proto__']) {
+  for (const key of ['Name', 'Artist', 'Category', 'Tags', 'Website Visibility', 'Version Slug', 'Default Version', 'Everyone Lyrics', '__proto__']) {
     expect(() => edit({ [key]: 'X' })).toThrow();
   }
   for (const Groups of ['g1', ['First'], ['g1', 'g1'], ['g3']]) expect(() => edit({ Groups })).toThrow();
