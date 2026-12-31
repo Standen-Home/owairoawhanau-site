@@ -76,6 +76,8 @@ it.each(['reader', 'other'])('returns only current read-only content for %s', as
   expect((await f.request({}, user)).code).toBe(403);
   expect(f.calls).toEqual([]);
   const data = await f.request(undefined, user);
+  expect((await f.request(save(await f.request()), user)).code).toBe(403);
+  expect(f.patches).toHaveLength(0);
   expect(data.code).toBe(200);
   expect(Object.keys(data).sort()).toEqual(['code', 'fields', 'groups', 'id', 'kind', 'name', 'status', 'visibility']);
 });
@@ -291,11 +293,41 @@ it('rejects tampered submission and canonical drift even after reopening', async
   expect(f.patches).toHaveLength(2);
 });
 
-it.each(['Waiata','Version'])('approves only allowed %s changes and preserves importer controls', async kind => {
+function songFixture(kind: string) {
   const f = fixture(songs);
   Object.assign(f.props, { 'Record Type': { select: { name: kind } }, 'Website Visibility': { select: { name: 'Unlisted' } },
     'Review Status': { select: { name: 'Ready' } }, Artist: rich(), Kupu: rich(), Groups: { relation: [] },
     'Parent Waiata': { relation: kind === 'Version' ? [{ id: crypto.randomUUID() }] : [] } });
+  return f;
+}
+
+it.each(['Waiata','Version'])('allows audited volunteer drafts and submissions for %s only', async kind => {
+  for (const user of ['reader', 'other']) {
+    const f = songFixture(kind);
+    const field = kind === 'Version' ? 'Kupu' : 'Artist';
+    const record = await f.request(undefined, user);
+    expect(record.revision).toBeTruthy();
+    const body = { ...op(record, 'save'), fields: { [field]: 'Edited' } };
+    const saved = await f.request(body, user);
+    expect(saved.status).toBe('Draft');
+    const reopened = await f.request(undefined, user);
+    expect(reopened.fields[field]).toBe('Edited');
+    const submitted = await f.request(op(reopened, 'submit'), user);
+    expect(submitted.status).toBe('Submitted');
+    for (const response of [record, saved, await f.request(body, user), reopened, submitted]) {
+      expect(response).not.toHaveProperty('history');
+      expect(response).not.toHaveProperty('submittedBy');
+    }
+    for (const action of ['approve','changes','retry']) expect((await f.request(op(submitted, action, 'reason'), user)).code).toBe(403);
+    expect(f.patches.every(patch => !patch[field])).toBe(true);
+    const review = await f.request();
+    expect(review.submittedBy).toBe(`${user}@example.org`);
+    expect((await f.request(op(review, 'approve'))).current[field]).toBe('Edited');
+  }
+});
+
+it.each(['Waiata','Version'])('approves only allowed %s changes and preserves importer controls', async kind => {
+  const f = songFixture(kind);
   const field = kind === 'Version' ? 'Kupu' : 'Artist';
   const record = await f.request();
   expect(record).toMatchObject({ kind, visibility: 'Unlisted' });

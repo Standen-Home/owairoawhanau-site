@@ -202,7 +202,8 @@ function renderRecord(record, path, active) {
   window.scrollTo(0, 0);
   content.replaceChildren(node('p', `${record.status} · Website visibility: ${record.visibility || 'Not set'}`, 'badge'));
   recordState.textContent = record.message || '';
-  if (actor?.role !== 'admin') {
+  const admin = actor?.role === 'admin';
+  if (!admin && record.kind === 'Group') {
     recordState.textContent = 'Read only · Current content';
     for (const [label, value] of Object.entries(record.fields)) {
       const text = label === 'Groups'
@@ -277,6 +278,9 @@ function renderRecord(record, path, active) {
     fieldsPanel.hidden = true;
     content.append(node('p', 'Your change was saved, but its history needs checking. Recover history before editing again. This will not repeat the edit.'));
     add('Recover history', 'recover');
+  } else if (!admin && record.status === 'Submitted') {
+    fieldsPanel.hidden = true;
+    recordState.textContent = 'Submitted for review.';
   } else if (record.status === 'Submitted') {
     fieldsPanel.hidden = true;
     const label = node('label', 'Review comment or self-approval reason');
@@ -288,14 +292,16 @@ function renderRecord(record, path, active) {
     add('Approve', 'approve');
   } else {
     add('Save draft', 'save');
-    if (record.status === 'Approved') add('Retry publish', 'retry', 'secondary');
+    if (admin && record.status === 'Approved') add('Retry publish', 'retry', 'secondary');
     if (record.status === 'Draft') add('Submit for review', 'submit', 'secondary');
   }
-  content.append(node('h2', 'History'));
-  for (const event of record.history) {
-    content.append(node('p', [event.at, event.actor, event.action, event.comment].filter(Boolean).join(' · ')));
+  if (admin) {
+    content.append(node('h2', 'History'));
+    for (const event of record.history) {
+      content.append(node('p', [event.at, event.actor, event.action, event.comment].filter(Boolean).join(' · ')));
+    }
+    if (!record.history.length) content.append(node('p', 'No history yet.'));
   }
-  if (!record.history.length) content.append(node('p', 'No history yet.'));
   content.append(actions);
   let confirmed = true;
   function allowed(op) {

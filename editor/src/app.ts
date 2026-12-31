@@ -172,7 +172,6 @@ export function createApp(dependencies: Dependencies = {}): App {
     const notion = new NotionClient(env, fetcher);
 
     if (url.pathname.startsWith('/api/catalog/')) {
-      if (request.method !== 'GET' && actor.role !== 'admin') return error('access denied', 403);
       const id = url.pathname.slice('/api/catalog/'.length).toLowerCase();
       if (url.search || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) return error('invalid catalog ID', 400);
       if (!['GET', 'POST'].includes(request.method)) return error('method not allowed', 405);

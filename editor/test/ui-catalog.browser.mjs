@@ -46,6 +46,14 @@ async function exercise(width) {
     if (request.method() === 'POST') {
       const body = request.postDataJSON();
       assert.match(body.key, /^[a-f0-9-]{36}$/);
+      if (actor.role !== 'admin') {
+        assert.equal(path, '/api/catalog/v');
+        assert.equal(body.action, body.revision === 'r1' ? 'save' : 'submit');
+        if (body.action === 'save') assert.equal(body.fields.Kupu, 'Edited text');
+        else assert.equal(body.revision, 'saved');
+        return route.fulfill({ json: { ...detail('v'), fields: { Kupu: 'Edited text', Groups: ['g'] },
+          status: body.action === 'save' ? 'Draft' : 'Submitted', revision: 'saved', history: undefined } });
+      }
       if (body.action === 'recover') {
         assert.deepEqual(body, { action: 'recover', recovery: 'pending-id', key: body.key });
         return route.fulfill({ json: detail('w') });
@@ -90,8 +98,12 @@ async function exercise(width) {
     await button('Waiata').click();
     await button('Copy').click();
     await button('Open Copy').click();
-    await page.locator('#record-content').getByText('Test', {exact:false}).waitFor();
-    assert.equal(await page.locator('#record-content :is(button,input,textarea)').count(), 0);
+    await field('Kupu').fill('Edited text');
+    await button('Save draft').click();
+    await button('Submit for review').click();
+    await page.getByText('Submitted for review.').waitFor();
+    assert.equal(await button('Approve').count(), 0);
+    assert.equal(await button('Request changes').count(), 0);
     await fits();
     await button('Groups').click();
     await button('Open Tōpū').click();

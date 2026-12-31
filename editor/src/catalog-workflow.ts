@@ -83,25 +83,29 @@ export async function catalogRecord(id: string, client: NotionClient, actor: Act
   const stub = claims?.get(claims.idFromName(`catalog:${id}`));
   const actorHash = await hashFields([id, actor.email]);
   async function inspect(): Promise<Pending | undefined> {
-    if (!stub || actor.role !== 'admin') return;
+    if (!stub) return;
     const response = await stub.fetch('https://catalog.internal/', { headers: { 'X-Catalog-Inspect': '1' } });
     const raw = await response.text();
     const parked: Pending | undefined = raw ? JSON.parse(raw) : undefined;
-    if (parked?.audit?.actorHash === actorHash) return parked;
+    if (parked?.audit?.actorHash === actorHash &&
+        (actor.role === 'admin' || ['save', 'submit'].includes(parked.audit.action))) return parked;
   }
   const load = async () => snapshot(await client.request(`pages/${id}`), id);
   if (body === undefined) {
     const { view } = await load();
     const choices = view.kind === 'Version' ? await groupChoices(client) : [];
-    if (actor.role !== 'admin') {
+    if (actor.role !== 'admin' && view.kind === 'Group') {
       const { kind, name, status, visibility, current } = view;
       return { id, kind, name, status, visibility, fields: current, groups: choices };
     }
     const parked = await inspect();
     const recovery = parked?.expected === view.revision ? parked.requestId : undefined;
+    if (actor.role !== 'admin') return { ...editorDetail(view, choices), recovery };
     return { ...detail(view, choices, await history(client, id)), recovery };
   }
-  if (actor.role !== 'admin') throw new CatalogError('access denied', 403);
+  if (actor.role !== 'admin' && !['save', 'submit', 'recover'].includes(body.action)) {
+    throw new CatalogError('access denied', 403);
+  }
   const recovering = body.action === 'recover';
   if (!recovering) validate(body);
   if (!stub) throw new CatalogError('Catalog locking unavailable', 503);
@@ -128,6 +132,7 @@ export async function catalogRecord(id: string, client: NotionClient, actor: Act
   try {
     const before = await load();
     const { view } = before;
+    if (actor.role !== 'admin' && view.kind === 'Group') throw new CatalogError('access denied', 403);
     const choices = view.kind === 'Version' ? await groupChoices(client) : [];
     const logs = await history(client, id);
     if (pending && !pending.audit) {
@@ -136,7 +141,7 @@ export async function catalogRecord(id: string, client: NotionClient, actor: Act
     }
     if (!pending) {
       const replay = logs.find(log => log.key === key && log.actor === actor.email);
-      if (replay?.after === view.revision) return detail(view, choices, logs);
+      if (replay?.after === view.revision) return actor.role === 'admin' ? detail(view, choices, logs) : editorDetail(view, choices);
       if (replay || body.revision !== view.revision) throw new CatalogError('Stale revision. Reopen the record.');
       const patch = await transition(before, body, choices, token, actor, logs);
       const expected = await snapshot({ ...before.page, properties: { ...before.page.properties, ...patch } }, id);
@@ -164,6 +169,7 @@ export async function catalogRecord(id: string, client: NotionClient, actor: Act
         throw error;
       });
     pending = undefined;
+    if (actor.role !== 'admin') return editorDetail(after.view, choices);
     const result = detail(after.view, choices, updated);
     if (recovering || (body.action !== 'approve' && body.action !== 'retry')) return result;
     const publication = await dispatch(env, fetcher, token);
@@ -178,6 +184,11 @@ export async function catalogRecord(id: string, client: NotionClient, actor: Act
 type Snapshot = Awaited<ReturnType<typeof snapshot>>;
 type Choices = Awaited<ReturnType<typeof groupChoices>>;
 type History = Awaited<ReturnType<typeof history>>;
+function editorDetail(view: Snapshot['view'], groups: Choices) {
+  const { id, kind, name, revision, status, visibility, current, fields } = view;
+  return { id, kind, name, revision, status, visibility, current, fields, groups };
+}
+
 function detail(view: Snapshot['view'], groups: Choices, logs: History) {
   return { ...view, groups, history: logs.map(({ actor, action, at, comment }) => ({ actor, action, at, comment })) };
 }
@@ -206,7 +217,9 @@ async function transition(before: Snapshot, body: any, choices: Choices, token: 
   const { page, canonical, view, proposal, submission } = before;
   const { action } = body;
   const audited = (event: string, email?: string) => logs.some(log => log.after === view.revision &&
-    log.action === `catalog ${event}` && log.role === 'admin' && (!email || log.actor === email));
+    log.action === `catalog ${event}` && (!email || log.actor === email) &&
+    (log.role === 'admin' || (view.kind !== 'Group' && ['save', 'submit'].includes(event) &&
+      ['editor', 'approver'].includes(log.role))));
   if (action === 'retry') {
     if (view.status !== 'Approved' || submission.hash !== canonical || !audited('approve')) {
       throw new CatalogError('No verified approved revision to publish');
