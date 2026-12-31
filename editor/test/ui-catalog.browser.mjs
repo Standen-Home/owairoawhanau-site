@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
   for (const width of [360, 1280]) await exercise(width);
 } finally {
@@ -87,9 +87,18 @@ async function exercise(width) {
   assert.equal(await button('Waiata').count(), 0);
   await page.locator('[data-go=groups]').evaluate(el => el.click());
   assert.equal(await page.locator('[data-screen=list].active').count(), 1);
+  const logout = page.getByRole('link', { name: 'Sign out' });
+  assert.equal(await logout.getAttribute('href'), '/cdn-cgi/access/logout');
+  await fits();
   actor.role = 'admin';
   await page.reload();
   await button('Waiata').click();
+  await button('Open Original').waitFor();
+  assert.equal(await page.locator('#catalog-list article').count(), 1);
+  await button('Copy').click();
+  await button('Open Copy').waitFor();
+  await button('Main').click();
+  await button('Open Original').waitFor();
   await field('Search names and related names').fill('topu');
   await page.getByText('Parent waiata: Original').waitFor();
   await button('Open Copy').click();
@@ -183,12 +192,14 @@ async function exercise(width) {
   assert.equal(writes.at(-1).fields.Kupu, 'Next proposal');
   assert.ok(await submit.isEnabled());
   await button('Back to catalog').click();
-  await page.getByText('Parent waiata: Renamed').waitFor();
   await page.getByText('Groups: Tōpū, Second').waitFor();
+  await button('Copy').click();
+  await page.getByText('Parent waiata: Renamed').waitFor();
   assert.equal(await button('Open Original').count(), 0);
   delayVersion = true;
   await button('Open Copy').click();
   await button('Back to catalog').click();
+  await button('Main').click();
   await button('Open Renamed').click();
   await kupu.waitFor();
   const response = page.waitForResponse('**/api/catalog/v');

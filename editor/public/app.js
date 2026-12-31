@@ -27,27 +27,55 @@ function clearCatalog() {
 }
 
 const fold = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+function catalogFamilies() {
+  if (catalogKind !== 'waiata') return rows.map(row => [row]);
+  const mains = rows.filter(row => !row.parents?.length);
+  const families = mains.map(row => [row]);
+  for (const row of rows) {
+    if (!row.parents?.length) continue;
+    // Never guess between duplicate names or hide unresolved versions.
+    const matches = families.filter(([main]) => !main.parents?.length && row.parents.includes(main.name));
+    if (matches.length === 1 && row.parents.length === 1) matches[0].push(row);
+    else families.push([row]);
+  }
+  return families;
+}
 function renderCatalog(index) {
   const term = fold(search.value.trim());
-  const matches = rows.filter(row => Object.values(row).flat().some(name => fold(String(name)).includes(term)));
+  const matchesTerm = row => Object.values(row).flat().some(name => fold(String(name)).includes(term));
+  const matches = catalogFamilies().filter(family => family.some(matchesTerm));
   page = Math.min(index, Math.max(0, Math.ceil(matches.length / pageSize) - 1));
   const start = page * pageSize;
   const labels = { parents: 'Parent waiata', versions: 'Versions', groups: 'Groups', waiata: 'Waiata' };
   results.replaceChildren();
-  for (const row of matches.slice(start, start + pageSize)) {
+  for (const family of matches.slice(start, start + pageSize)) {
     const card = document.createElement('article');
     card.className = 'card';
     const heading = document.createElement('h2');
-    heading.textContent = row.name;
+    heading.textContent = family[0].name;
     card.append(heading);
-    for (const [key, label] of Object.entries(labels)) {
-      if (!row[key]?.length) continue;
-      const relation = document.createElement('p');
-      relation.textContent = `${label}: ${row[key].join(', ')}`;
-      card.append(relation);
+    const panel = node('div');
+    const tabs = node('div', null, 'versions');
+    if (family.length > 1) {
+      tabs.setAttribute('role', 'group');
+      tabs.setAttribute('aria-label', `Versions of ${family[0].name}`);
+      family.forEach((item, i) => tabs.append(action(i ? item.name : 'Main', () => select(item))));
+      card.append(tabs);
     }
-    if (row.review) card.append(node('span', row.review, 'badge'));
-    if (row.id) card.append(action(`Open ${row.name}`, () => openRecord(row.id)));
+    card.append(panel);
+    function select(row) {
+      [...tabs.children].forEach((button, i) => button.setAttribute('aria-pressed', String(family[i] === row)));
+      panel.replaceChildren();
+      for (const [key, label] of Object.entries(labels)) {
+        if (!row[key]?.length) continue;
+        const relation = document.createElement('p');
+        relation.textContent = `${label}: ${row[key].join(', ')}`;
+        panel.append(relation);
+      }
+      if (row.review) panel.append(node('span', row.review, 'badge'));
+      if (row.id) panel.append(action(`Open ${row.name}`, () => openRecord(row.id)));
+    }
+    select(family.find(matchesTerm));
     results.append(card);
   }
   status.textContent = matches.length ? `${start + 1}–${start + results.childElementCount} of ${matches.length}` : 'No results found';
