@@ -16,10 +16,10 @@ function request(fetcher: typeof fetch, role = 'admin', method = 'GET', query = 
   }), env);
 }
 
-it('requires an authenticated admin before any catalog read', async () => {
+it('requires a mapped account before any catalog read', async () => {
   const fetcher = vi.fn();
   expect((await request(fetcher, '')).status).toBe(401);
-  for (const role of ['editor', 'approver', 'unknown']) expect((await request(fetcher, role)).status).toBe(403);
+  for (const role of ['unknown']) expect((await request(fetcher, role)).status).toBe(403);
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) expect((await request(fetcher, 'admin', method)).status).toBeGreaterThanOrEqual(400);
   expect(fetcher).not.toHaveBeenCalled();
 });
@@ -38,7 +38,7 @@ function row(source: string, id: string, name: string, parent = '', group = '') 
   } };
 }
 
-it('projects only names and resolves relations across catalog pages', async () => {
+it.each(['admin', 'editor', 'approver'])('resolves catalog relations for %s', async role => {
   const calls: string[] = [];
   const result = await request(async (url, init) => {
     const path = new URL(String(url));
@@ -48,12 +48,12 @@ it('projects only names and resolves relations across catalog pages', async () =
     if (path.pathname.includes(groups)) return Response.json({ results: [row(groups, 'g', 'Rōpū')], has_more: false });
     return Response.json(second ? { results: [row(songs, 'p', 'Song')], has_more: false }
       : { results: [row(songs, 'v', 'Version', 'p', 'g'), row(songs, 'blank', '')], has_more: true, next_cursor: 'next' });
-  });
+  }, role);
   const path = `/v1/data_sources/${songs}/query?filter_properties=title&filter_properties=%3FoZS&filter_properties=y%60VN&filter_properties=a%3Fb`;
   expect(calls.sort()).toEqual([path, path, `/v1/data_sources/${groups}/query?filter_properties=title&filter_properties=a%3Fb`].sort());
   expect(await result.json()).toEqual({ waiata: [
-    { id: 'v', review: 'Draft', name: 'Version', parents: ['Song'], groups: ['Rōpū'], versions: [] },
-    { id: 'p', review: 'Current', name: 'Song', parents: [], groups: [], versions: ['Version'] },
+    { id: 'v', review: 'Draft', name: 'Version', parentIds: ['p'], parents: ['Song'], groups: ['Rōpū'], versions: [] },
+    { id: 'p', review: 'Current', name: 'Song', parentIds: [], parents: [], groups: [], versions: ['Version'] },
   ], groups: [{ id: 'g', review: 'Current', name: 'Rōpū', waiata: ['Version'] }] });
 });
 

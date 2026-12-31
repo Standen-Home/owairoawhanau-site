@@ -29,7 +29,7 @@ describe('phone-first editor UI', () => {
   });
 
   it('binds retry keys and save confirmations to the submitted body', () => {
-    expect(html).toContain('/app.js?v=catalog4');
+    expect(html).toContain('/app.js?v=catalog5');
     expect(html).toContain('/styles.css?v=catalog4');
     expect(script).toContain('?view=edit');
     expect(html).toContain('id="visibility-wrap" hidden');

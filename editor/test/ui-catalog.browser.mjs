@@ -18,7 +18,7 @@ async function exercise(width) {
   const groups = [{ id: 'g', name: 'Tōpū' }, { id: 'h', name: 'Second' }];
   const catalog = {
     waiata: [{ id: 'w', name: 'Original', versions: ['Copy'] },
-      { id: 'v', name: 'Copy', parents: ['Original'], groups: ['Tōpū'], review: 'Draft' }],
+      { id: 'v', name: 'Copy', parentIds: ['w'], parents: ['Original'], groups: ['Tōpū'], review: 'Draft' }],
     groups: [{ ...groups[0], waiata: ['Original'] }],
   };
   const actor = { role: 'editor', email: 'test@example.org' };
@@ -84,9 +84,21 @@ async function exercise(width) {
   const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.goto('https://fixture.invalid/');
   await page.getByText('No resources found').waitFor();
-  assert.equal(await button('Waiata').count(), 0);
-  await page.locator('[data-go=groups]').evaluate(el => el.click());
-  assert.equal(await page.locator('[data-screen=list].active').count(), 1);
+  for (const role of ['editor', 'approver']) {
+    actor.role = role;
+    await page.reload();
+    await button('Waiata').click();
+    await button('Copy').click();
+    await button('Open Copy').click();
+    await page.locator('#record-content').getByText('Test', {exact:false}).waitFor();
+    assert.equal(await page.locator('#record-content :is(button,input,textarea)').count(), 0);
+    await fits();
+    await button('Groups').click();
+    await button('Open Tōpū').click();
+    await page.locator('#record-content').getByText('Example').waitFor();
+    assert.equal(await button('Save draft').count(), 0);
+  }
+  reads.length = 0;
   const logout = page.getByRole('link', { name: 'Sign out' });
   assert.equal(await logout.getAttribute('href'), '/cdn-cgi/access/logout');
   await fits();

@@ -58,6 +58,7 @@ describe('role configuration', () => {
     const config = JSON.stringify({ editor: ['EDITOR@example.com'], approver: ['reviewer@example.com'], admin: ['admin@example.com'] });
     expect(resolveRole('editor@example.com', config)).toBe('editor');
     expect(resolveRole('EDITOR@example.com', config)).toBe('editor');
+    expect(resolveRole('editor@example.com', JSON.stringify({editor:[' Editor@example.com ']}))).toBe('editor');
     expect(resolveRole('editor+other@example.com', config)).toBeNull();
   });
 });

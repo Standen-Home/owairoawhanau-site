@@ -70,6 +70,7 @@ export async function readCatalog(client: NotionClient) {
   }
   const entries = Array.from(waiata.values(), row => ({
     id: row.id, review: row.review, name: row.name,
+    parentIds: row.parents.filter(id => waiata.has(id)),
     parents: relate(row.parents, waiata, versions, row.name),
     groups: relate(row.groups, ropu, repertoire, row.name),
   }));

@@ -40,7 +40,7 @@ async function actorFor(request: Request, env: Env, fetcher: typeof fetch): Prom
   }
   if (!email) throw new HttpError(401, 'authentication required');
   const role = resolveRole(email, env.ROLE_CONFIG_JSON);
-  if (!role) throw new HttpError(403, 'access denied');
+  if (!role) throw new HttpError(403, 'This email has no editor role. Sign out and try your invited email, or ask an admin to check your access.');
   return { email, role };
 }
 
@@ -170,7 +170,7 @@ export function createApp(dependencies: Dependencies = {}): App {
     const notion = new NotionClient(env, fetcher);
 
     if (url.pathname.startsWith('/api/catalog/')) {
-      if (actor.role !== 'admin') return error('access denied', 403);
+      if (request.method !== 'GET' && actor.role !== 'admin') return error('access denied', 403);
       const id = url.pathname.slice('/api/catalog/'.length).toLowerCase();
       if (url.search || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) return error('invalid catalog ID', 400);
       if (!['GET', 'POST'].includes(request.method)) return error('method not allowed', 405);
@@ -189,7 +189,6 @@ export function createApp(dependencies: Dependencies = {}): App {
     }
 
     if (request.method === 'GET' && url.pathname === '/api/catalog') {
-      if (actor.role !== 'admin') return error('access denied', 403);
       if (url.search) return error('unexpected parameters', 400);
       try { return json(await readCatalog(notion)); }
       catch { return error('Catalog unavailable', 502); }

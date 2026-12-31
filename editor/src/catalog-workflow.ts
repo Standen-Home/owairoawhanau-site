@@ -93,6 +93,10 @@ export async function catalogRecord(id: string, client: NotionClient, actor: Act
   if (body === undefined) {
     const { view } = await load();
     const choices = view.kind === 'Version' ? await groupChoices(client) : [];
+    if (actor.role !== 'admin') {
+      const { kind, name, status, visibility, current } = view;
+      return { id, kind, name, status, visibility, fields: current, groups: choices };
+    }
     const parked = await inspect();
     const recovery = parked?.expected === view.revision ? parked.requestId : undefined;
     return { ...detail(view, choices, await history(client, id)), recovery };

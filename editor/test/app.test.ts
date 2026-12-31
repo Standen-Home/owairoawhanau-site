@@ -31,6 +31,15 @@ const page = { id: 'page-1', url: 'https://notion.so/page-1', properties: {
 }};
 
 describe('HTTP API guardrails', () => {
+  it('explains missing editor access without reading any resources', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    const result = await createApp({ fetcher }).fetch(request('/api/resources', {
+      headers: { 'X-Local-Test-Email': 'unmapped@example.com' },
+    }), baseEnv);
+    expect(result.status).toBe(403);
+    expect(await result.text()).toContain('Sign out');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
   it('lists and reads only Resource records through dedicated endpoints', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(response({ results: [page], has_more: false }))

@@ -69,7 +69,7 @@ export function resolveRole(email: string, rawConfig: string): Role | null {
   for (const role of ['admin', 'approver', 'editor'] as const) {
     const values = (config as Record<string, unknown>)[role];
     if (!Array.isArray(values)) continue;
-    if (values.some((value) => typeof value === 'string' && value.toLowerCase() === lowered)) return role;
+    if (values.some((value) => typeof value === 'string' && lowered !== '' && value.trim().toLowerCase() === lowered)) return role;
   }
   return null;
 }

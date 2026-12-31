@@ -34,7 +34,7 @@ function catalogFamilies() {
   for (const row of rows) {
     if (!row.parents?.length) continue;
     // Never guess between duplicate names or hide unresolved versions.
-    const matches = families.filter(([main]) => !main.parents?.length && row.parents.includes(main.name));
+    const matches = families.filter(([main]) => !main.parents?.length && row.parentIds?.includes(main.id));
     if (matches.length === 1 && row.parents.length === 1) matches[0].push(row);
     else families.push([row]);
   }
@@ -89,7 +89,7 @@ next.onclick = () => { renderCatalog(page + 1); search.focus(); };
 
 let catalogKind;
 function openCatalog(button) {
-  if (actor?.role !== 'admin') return;
+  if (!actor) return;
   catalogKind = button.dataset.go;
   show('catalog');
   document.querySelector('#catalog-title').textContent = button.textContent;
@@ -100,7 +100,7 @@ async function loadCatalog(index) {
   status.textContent = 'Loading…';
   try {
     const data = await api('/api/catalog');
-    if (request !== generation || actor?.role !== 'admin') return;
+    if (request !== generation || !actor) return;
     rows = data[catalogKind].sort((a, b) => a.name.localeCompare(b.name, 'mi'));
     renderCatalog(index);
     search.disabled = false;
@@ -181,10 +181,11 @@ document.querySelector('#catalog-back').onclick = () => {
   search.focus();
 };
 async function openRecord(id) {
-  if (actor?.role !== 'admin' || writingRecord) return;
+  if (!actor || writingRecord) return;
   clearRecord();
   const ticket = generation;
-  const active = () => ticket === generation && actor?.role === 'admin';
+  const viewer = actor;
+  const active = () => ticket === generation && actor === viewer;
   const path = `/api/catalog/${encodeURIComponent(id)}`;
   show('record');
   recordState.textContent = 'Loading…';
@@ -201,6 +202,18 @@ function renderRecord(record, path, active) {
   window.scrollTo(0, 0);
   content.replaceChildren(node('p', `${record.status} · Website visibility: ${record.visibility || 'Not set'}`, 'badge'));
   recordState.textContent = record.message || '';
+  if (actor?.role !== 'admin') {
+    recordState.textContent = 'Read only · Current content';
+    for (const [label, value] of Object.entries(record.fields)) {
+      const text = label === 'Groups'
+        ? record.groups.filter(group => value.includes(group.id)).map(group => group.name).join(', ')
+        : value;
+      const display = node('p', text || '—');
+      display.style.whiteSpace = 'pre-wrap';
+      content.append(node('h2', label), display);
+    }
+    return;
+  }
   const fieldsPanel = node('div');
   const readers = new Map();
   content.append(fieldsPanel);
@@ -377,9 +390,8 @@ async function load() {
     actor = null;
     document.querySelector('#list-state').textContent = `Could not load resources. ${error.message}`;
   }
-  const admin = actor?.role === 'admin';
-  catalogTabs.forEach(button => { button.hidden = !admin; });
-  if (!admin) clearCatalog();
+  catalogTabs.forEach(button => { button.hidden = !actor; });
+  if (!actor) clearCatalog();
 }
 const visibility = document.querySelector('#visibility');
 const visibilityWrap = document.querySelector('#visibility-wrap');

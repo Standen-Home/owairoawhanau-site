@@ -8,7 +8,7 @@ import type { Env } from '../src/types';
 const origin = 'https://editor.example.org';
 const env: Env = {
   APP_ORIGIN: origin, ACCESS_AUD: '', ACCESS_TEAM_DOMAIN: '', LOCAL_TEST_BYPASS: 'true', ENVIRONMENT: 'test',
-  ROLE_CONFIG_JSON: JSON.stringify({ admin: ['a@example.org','b@example.org'], approver: ['other@example.org'] }),
+  ROLE_CONFIG_JSON: JSON.stringify({ admin: ['a@example.org','b@example.org'], approver: ['other@example.org'], editor: ['reader@example.org'] }),
   PUBLIC_SITE_BASE_URL: '', NOTION_API_TOKEN: 'test', NOTION_VERSION: '2026-03-11',
   NOTION_RESOURCE_DATA_SOURCE_ID: 'resources', NOTION_EDIT_LOG_DATA_SOURCE_ID: 'logs',
   VISIBILITY_CLAIMS: (bindings as unknown as Env).VISIBILITY_CLAIMS,
@@ -71,9 +71,18 @@ function fixture(source = groups) {
   return { id, props, page, pending, logs, patches, calls, request, flags };
 }
 
+it.each(['reader', 'other'])('returns only current read-only content for %s', async user => {
+  const f = fixture();
+  expect((await f.request({}, user)).code).toBe(403);
+  expect(f.calls).toEqual([]);
+  const data = await f.request(undefined, user);
+  expect(data.code).toBe(200);
+  expect(Object.keys(data).sort()).toEqual(['code', 'fields', 'groups', 'id', 'kind', 'name', 'status', 'visibility']);
+});
+
 it('guards detail and writes before any upstream call and checks the fixed source', async () => {
   const f = fixture('resources');
-  expect((await f.request(undefined, 'other')).code).toBe(403);
+  expect((await f.request(undefined, 'unknown')).code).toBe(403);
   expect((await f.request({}, 'other')).code).toBe(403);
   expect((await f.request({}, 'a', 'https://elsewhere.org')).code).toBe(403);
   expect((await f.request(undefined, 'a', origin, 'bad')).code).toBe(400);
