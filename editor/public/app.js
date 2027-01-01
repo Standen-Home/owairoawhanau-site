@@ -5,7 +5,15 @@ const form=document.querySelector('#resource-form');
 const saveState=document.querySelector('#save-state');
 let resources=[];let current=null;let actor=null;let currentHash='';const operationKeys=new Map();
 
-const show=name=>{screens.forEach(s=>s.classList.toggle('active',s.dataset.screen===name));if(name==='review')renderReview();};
+const show=name=>{
+  screens.forEach(s=>s.classList.toggle('active',s.dataset.screen===name));
+  const current = ['catalog','record'].includes(name) ? catalogKind : name === 'edit' ? 'list' : name;
+  document.querySelectorAll('header [data-go]').forEach(button => {
+    if (button.dataset.go === current) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  });
+  if(name==='review')renderReview();
+};
 const catalogTabs = [...document.querySelectorAll('[data-go="waiata"], [data-go="groups"]')];
 const search = document.querySelector('#catalog-search');
 const results = document.querySelector('#catalog-list');
@@ -200,6 +208,11 @@ function workspace(panel, prefix, layout, controls, read, baseline, groups = new
   const tabs = node('div', '', 'views');
   const edit = node('div', '', 'editing');
   const jump = node('aside', '', 'jump');
+  const toggle = action('Jump to section', () => {
+    toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+  }, 'secondary');
+  toggle.setAttribute('aria-expanded','false');
+  jump.append(node('strong','On this page'), toggle);
   const sections = node('div');
   const preview = node('div', '', 'preview');
   const changes = node('div', '', 'changes comparison-grid');
@@ -209,6 +222,7 @@ function workspace(panel, prefix, layout, controls, read, baseline, groups = new
     section.id = `${prefix}-${sections.childElementCount}`;
     section.tabIndex = -1;
     section.append(node('h2', heading));
+    if (['Version details','Shared details','Resource details'].includes(heading)) section.classList.add('short-fields');
     for (const key of keys) {
       const control = controls.get(key);
       if (!control) continue;
@@ -222,7 +236,12 @@ function workspace(panel, prefix, layout, controls, read, baseline, groups = new
     if (section.childElementCount === 1) continue;
     const link = node('a', heading);
     link.href = '#' + section.id;
-    link.onclick = event => { event.preventDefault(); section.focus({preventScroll:true}); section.scrollIntoView(); };
+    link.onclick = event => {
+      event.preventDefault();
+      toggle.setAttribute('aria-expanded','false');
+      section.focus({preventScroll:true});
+      section.scrollIntoView();
+    };
     jump.append(link);
     sections.append(section);
   }
@@ -236,7 +255,7 @@ function workspace(panel, prefix, layout, controls, read, baseline, groups = new
     return out;
   }
   function showView(view) {
-    for (const button of tabs.children) button.setAttribute('aria-pressed', String(button.textContent === view));
+    for (const button of tabs.querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', String(button.textContent === view));
     edit.hidden = view !== 'Edit';
     preview.hidden = view !== 'Preview';
     changes.hidden = view !== 'Changes';
@@ -261,7 +280,11 @@ function workspace(panel, prefix, layout, controls, read, baseline, groups = new
       else changes.append(node('p', 'No changes.'));
     }
   }
-  for (const view of ['Edit','Preview','Changes']) tabs.append(action(view, () => showView(view)));
+  for (const view of ['Edit','Preview','Changes']) {
+    const button = action(view, () => showView(view));
+    button.dataset.view = view;
+    tabs.append(button);
+  }
   showView('Edit');
   return showView;
 }
@@ -269,6 +292,8 @@ function clearRecord() {
   generation++;
   content.replaceChildren();
   title.textContent = recordState.textContent = '';
+  document.querySelector('#record-badge').textContent = '';
+  document.querySelector('#catalog-back').textContent = '← Back to catalog';
 }
 let writingRecord = false;
 function lockRecord(value) {
@@ -305,7 +330,13 @@ async function openRecord(id, notice = '') {
 function renderRecord(record, path, active) {
   const isVersion = record.kind === 'Version';
   const family = catalogFamilies().find(items => items.some(row => row.id === record.id)) || [record];
-  title.textContent = isVersion ? `Waiata: ${family[0].parents?.[0] || family[0].name}` : `${record.kind}: ${record.name}`;
+  title.textContent = isVersion ? family[0].parents?.[0] || family[0].name : record.name;
+  document.querySelector('#catalog-back').textContent = record.kind === 'Group' ? '← Groups / Group' :
+    isVersion ? '← Waiata / Version' : '← Waiata / Main page';
+  const badge = document.querySelector('#record-badge');
+  const visibilityLabel = record.visibility === 'Draft' ? 'Website draft' : record.visibility || 'Not set';
+  badge.textContent = `${record.status || 'Current'} · ${visibilityLabel}`;
+  badge.title = `Review: ${record.status || 'Current'} · Website visibility: ${record.visibility || 'Not set'}`;
   title.focus();
   window.scrollTo(0, 0);
   content.replaceChildren();
@@ -323,13 +354,15 @@ function renderRecord(record, path, active) {
       const tab = action(label, () => { if (!selected && active()) openRecord(row.id); });
       tab.setAttribute('aria-label', label);
       tab.setAttribute('aria-pressed', String(selected));
-      tab.append(node('small', `Review: ${(selected ? record.status : row.review) || 'Current'}`),
-        node('small', `Website visibility: ${(selected ? record.visibility : row.visibility) || 'Not set'}`));
+      tab.title = selected ? badge.title : `Review: ${row.review || 'Current'} · Website visibility: ${row.visibility || 'Not set'}`;
+      tab.setAttribute('aria-description', tab.title);
       if (!selected && drafts.has(draftKey(row.id))) tab.append(node('small', 'Unsaved changes'));
       tabs.append(tab);
     }
-    content.append(tabs, node('p', isVersion ? 'Changes affect only this version.' : 'These details are shared across all versions.'), host);
-  } else content.append(node('p', `${record.status} · Website visibility: ${record.visibility || 'Not set'}`, 'badge'));
+    content.append(tabs, node('p', isVersion ? 'Changes affect only this version.' : 'These details are shared across all versions.', 'scope'), host);
+    const selected = tabs.querySelector('[aria-pressed=true]');
+    if (selected) tabs.scrollLeft = selected.offsetLeft;
+  }
   recordState.textContent = record.message || '';
   const admin = actor?.role === 'admin';
   if (!admin && record.kind === 'Group') {
@@ -387,7 +420,8 @@ function renderRecord(record, path, active) {
     }
     const label = node('label', name);
     const input = node('textarea');
-    input.rows = name === 'Kupu' ? 12 : name.endsWith(' URL') || ['Video File','Name','Artist','Version Name','Source'].includes(name) ? 1 : 3;
+    input.rows = name === 'Kupu' ? 12 : name.endsWith(' URL') || ['Video File','Name','Artist','Version Name','Source','Kaupapa'].includes(name) ? 1 : 3;
+    input.placeholder = name === 'Kupu' ? 'Enter kupu here, keeping the line breaks…' : `Add ${name.toLowerCase()}…`;
     input.value = !stale && draft ? draft.fields[name] : value;
     label.append(input);
     controls.set(name, label);
@@ -460,19 +494,50 @@ function renderRecord(record, path, active) {
   } else {
     if (isVersion || record.kind === 'Waiata') {
       const tools = node('div', '', 'version-actions');
-      host.before(tools);
       if (isVersion) {
+        const views = fieldsPanel.querySelector('.views');
+        const more = action('More', () => {
+          host.hidden = !host.hidden;
+          more.setAttribute('aria-expanded', String(!host.hidden));
+        }, 'more');
+        host.hidden = true;
+        host.id = 'version-options';
+        more.setAttribute('aria-controls',host.id);
+        more.setAttribute('aria-expanded','false');
+        if (stale) host.before(more);
+        else {
+          views.append(more);
+          views.after(host);
+        }
+        host.prepend(node('p',badge.title), tools);
+        host.onkeydown = event => {
+          if (event.key === 'Escape') { more.click(); more.focus(); }
+        };
         add('Duplicate', 'duplicate', 'secondary', tools);
         if (admin && ['Current','Approved'].includes(record.status) && record.visibility !== 'Draft') {
           add('Archive version', 'archive', 'secondary danger', tools);
         }
         tools.append(node('small', 'Duplicate copies the saved original, not pending edits.'));
-      } else add('Add version', 'create', 'secondary', tools);
+      } else {
+        add('Add version', 'create', 'secondary', content.querySelector('.versions'));
+        const create = buttons.get('create');
+        create.setAttribute('aria-label','Add version');
+        create.title = 'Add version';
+        create.textContent = '+';
+      }
     }
-    add('Save draft', 'save');
+    const draftState = node('span', '', 'state');
+    actions.append(draftState);
+    const updateState = () => {
+      draftState.textContent = stale ? 'Check unsaved changes' : dirty() ? 'Unsaved changes' :
+        `${record.status || 'Current'} · No unsaved changes`;
+    };
+    fieldsPanel.addEventListener('input',updateState);
+    updateState();
+    add('Save draft', 'save', 'secondary');
     if (record.initialChild) content.append(node('p', 'Choose Save draft before submitting this new version for review.'));
     if (admin && record.status === 'Approved') add('Retry publish', 'retry', 'secondary');
-    if (record.status === 'Draft') add('Submit for review', 'submit', 'secondary');
+    if (record.status === 'Draft') add('Submit for review', 'submit');
   }
   if (admin) {
     content.append(node('h2', 'History'));
@@ -493,7 +558,8 @@ function renderRecord(record, path, active) {
   function sync() {
     for (const [op, button] of buttons) button.disabled = !allowed(op);
   }
-  fieldsPanel.oninput = () => {
+  fieldsPanel.oninput = event => {
+    if (host.contains(event.target)) return;
     if (!active() || !actions.isConnected || stale || writingRecord) return;
     if (dirty()) drafts.set(cacheKey, {revision:record.revision, fields:readFields()});
     else drafts.delete(cacheKey);
@@ -631,6 +697,7 @@ async function load() {
     actor = null;
     document.querySelector('#list-state').textContent = `Could not load resources. ${error.message}`;
   }
+  document.querySelector('#viewer').textContent = actor ? `${actor.email || ''} · ${actor.role}` : '';
   catalogTabs.forEach(button => { button.hidden = !actor; });
   if (!actor || previousActor !== identity(actor)) {
     reviewList.replaceChildren();

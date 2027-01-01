@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Rauemi editor</title>
-  <link rel="stylesheet" href="/styles.css?v=versions2">
+  <link rel="stylesheet" href="/styles.css?v=b2layout">
   <link rel="stylesheet" href="/presentation.css?v=versions2">
   <script src="/presentation.js?v=versions2" type="module"></script>
-  <script src="/app.js?v=versions2" type="module"></script>
+  <script src="/app.js?v=b2layout" type="module"></script>
 </head>
 <body>
   <header><div><strong>Ō Wairoa Whānau</strong><span>Editing workspace</span></div><nav>
@@ -16,8 +16,7 @@
     <button type="button" data-go="review">Review queue</button>
     <button type="button" data-go="waiata" hidden>Waiata</button>
     <button type="button" data-go="groups" hidden>Groups</button>
-    <a href="/cdn-cgi/access/logout">Sign out</a>
-  </nav></header>
+  </nav><div class="account"><span id="viewer"></span><a href="/cdn-cgi/access/logout">Sign out</a></div></header>
   <main>
     <section data-screen="catalog" class="screen" aria-labelledby="catalog-title">
       <h1 id="catalog-title"></h1>
@@ -31,8 +30,8 @@
       </div>
     </section>
     <section data-screen="record" class="screen" aria-labelledby="record-title">
-      <button type="button" id="catalog-back" class="back">Back to catalog</button>
-      <h1 id="record-title" tabindex="-1"></h1>
+      <button type="button" id="catalog-back" class="back" aria-label="Back to catalog">← Back to catalog</button>
+      <div class="record-heading"><h1 id="record-title" tabindex="-1"></h1><span id="record-badge" class="badge"></span></div>
       <p id="record-state" role="status" class="state"></p>
       <div id="record-content"></div>
     </section>
@@ -66,7 +65,7 @@
         <label>Tags<input name="tags" placeholder="Separate with commas"></label>
         <label>Website body<textarea name="websiteBodyMarkdown" rows="16" spellcheck="true"></textarea></label>
         </div>
-        <div class="sticky-actions"><span id="save-state" class="state" aria-live="polite">No unsaved changes</span><button class="secondary" id="submit" type="button">Submit for review</button><button id="save" type="submit">Save changes</button></div>
+        <div class="sticky-actions"><span id="save-state" class="state" aria-live="polite">No unsaved changes</span><button class="secondary" id="save" type="submit">Save changes</button><button id="submit" type="button">Submit for review</button></div>
       </form>
     </section>
 

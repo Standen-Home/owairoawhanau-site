@@ -152,6 +152,7 @@ async function exercise(width) {
     await fits();
     await shot('version');
     assert.equal(await page.locator('header').evaluate(el => getComputedStyle(el).position), width > 880 ? 'sticky' : 'static');
+    if (width <= 880) await button('Jump to section').click();
     await page.getByRole('link', { name: 'Media' }).click();
     assert.ok(await page.getByRole('heading', { name: 'Media' }).evaluate(el => el.getBoundingClientRect().top < 250));
     assert.ok(await button('Save draft').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
@@ -309,7 +310,7 @@ async function exercise(width) {
   finishVersion();
   await (await response).finished();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  assert.equal(await page.locator('#record-title').innerText(), 'Waiata: w');
+  assert.equal(await page.locator('#record-title').innerText(), 'w');
   failSave = true;
   await kupu.fill('Edited');
   await button('Save draft').click();

@@ -94,9 +94,9 @@ async function exercise(width) {
   assert.match(await page.locator('#catalog-state').innerText(), /1 waiata.*1 matching version\b/i);
   await click('Open Rūa');
   await kupu.waitFor();
-  assert.equal(await page.locator('#record-title').innerText(), 'Waiata: Song');
-  const tabs = page.locator('#record-content .versions');
-  assert.match(await tabs.innerText(), /Review: Draft[\s\S]*Website visibility: Unlisted/);
+  assert.equal(await page.locator('#record-title').innerText(), 'Song');
+  const badge = page.locator('#record-badge');
+  assert.equal(await badge.innerText(), 'Draft · Unlisted');
   assert.ok(await button('Submit for review').isEnabled());
   const note = page.getByLabel('Notes',{exact:true});
   await note.fill('changed');
@@ -110,6 +110,7 @@ async function exercise(width) {
   await click('Tahi');
   assert.equal(await kupu.inputValue(), 'a');
   await kupu.fill('local A');
+  await click('More');
   await page.getByText('Compare versions').click();
   await page.getByLabel('Compare with').selectOption('b');
   await page.locator('.wp-compare').getByText('local B').waitFor();
@@ -148,6 +149,7 @@ async function exercise(width) {
   await page.getByText(/Save draft before/i).waitFor();
   assert.equal(posts.at(-1).id, 'w');
   assert.equal(posts.at(-1).action, 'create');
+  await click('More');
   assert.equal(await button('Archive version').count(), 0);
   await kupu.fill('not saved');
   assert.ok(await button('Duplicate').isDisabled());
@@ -174,6 +176,7 @@ async function exercise(width) {
   await button('Retry publish').waitFor();
   assert.equal(posts.at(-1).visibility, 'Unlisted');
   await click('Four');
+  await click('More');
   dialog('  ');
   await click('Archive version');
   assert.equal(posts.length, 4);
@@ -182,7 +185,7 @@ async function exercise(width) {
   await button('Retry publish').waitFor();
   assert.equal(posts.at(-1).comment, 'Superseded');
   assert.equal(posts.at(-1).id, 'v3');
-  assert.match(await button('Four').innerText(), /Website visibility: Draft/);
+  assert.match(await badge.innerText(), /· Website draft/);
   const archiveWarning = page.getByText(/website may still be live.*retry publish/i);
   await archiveWarning.waitFor();
   waiata[1].recovery = 'archive';
@@ -190,7 +193,7 @@ async function exercise(width) {
   await click('Recover history');
   await button('Retry publish').waitFor();
   await archiveWarning.waitFor();
-  assert.match(await button('Tahi').innerText(), /Website visibility: Draft/);
+  assert.match(await badge.innerText(), /· Website draft/);
   await click('Three');
   await click('Save draft');
   await page.locator('#record-content .sticky-actions button:enabled').filter({hasText:'Submit for review'}).waitFor();
