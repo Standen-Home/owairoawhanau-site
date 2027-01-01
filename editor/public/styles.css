@@ -11,9 +11,14 @@ header nav a{color:inherit;font-weight:700;display:flex;align-items:center;justi
 [data-screen="record"] button:disabled{opacity:.55;cursor:default}
 #record-content fieldset label{display:flex;align-items:center;margin:0;gap:.75rem}
 #record-content input[type=checkbox]{width:1.4rem;flex:none;accent-color:#6d1727}
-.versions{display:flex;flex-wrap:wrap;gap:.4rem}
+.versions,.version-actions{display:flex;flex-wrap:wrap;gap:.4rem}
+.version-actions{align-items:center;margin-bottom:1rem}
 .versions button{width:auto;max-width:100%;overflow-wrap:anywhere}
 .versions button[aria-pressed=false]{background:#eee4d8;color:#6d1727}
+#record-content .versions button{text-align:left;flex:0 1 auto}
+#record-content .versions small{display:block;font-weight:400}
+#record-content details pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:540px){#record-content .versions button{flex:1 1 9rem;padding:.5rem;font-size:.9rem}}
 #catalog-pages{margin-top:1rem}
 #catalog-pages button:disabled{opacity:.5;cursor:default}
 @media(max-width:36rem){header nav{display:grid;grid-template-columns:1fr 1fr;width:100%}header nav button{padding:.4rem}}

@@ -1,6 +1,6 @@
 import type { NotionClient } from './notion';
 
-// Fixed importer sources and URL-encoded property IDs: Name, Groups, Parent Waiata.
+// Fixed importer sources and URL-encoded property IDs: Name, Groups, Parent Waiata, Version Name, Website Visibility.
 export const songs = '298090a1-a19f-8012-91ca-000bb1fe288c';
 export const groups = '41c090a1-a19f-8014-b71c-000b2a73c8cb';
 export function editorState(props: any) {
@@ -10,13 +10,13 @@ export function editorState(props: any) {
   return String(state);
 }
 
-type Row = { review: string; id: string; name: string; parents: string[]; groups: string[] };
+type Row = { review: string; id: string; name: string; versionName: string; visibility: string; parents: string[]; groups: string[] };
 
 async function readRows(client: NotionClient, source: typeof songs | typeof groups) {
   const schema = await client.request(`data_sources/${source}`);
   const state = schema.properties['Editor State'];
   if (state?.type !== 'rich_text' || !state.id) throw new Error('Missing Editor State');
-  const fields = source === songs ? 'title&filter_properties=%3FoZS&filter_properties=y%60VN' : 'title';
+  const fields = source === songs ? 'title&filter_properties=%3FoZS&filter_properties=y%60VN&filter_properties=jxrq&filter_properties=oCr%5E' : 'title';
   const rows = new Map<string, Row>();
   const seen = new Set<string>();
   let cursor: string | undefined;
@@ -39,7 +39,10 @@ async function readRows(client: NotionClient, source: typeof songs | typeof grou
         if (!Array.isArray(prop?.relation) || prop.has_more) throw new Error('Incomplete catalog relation');
         return prop.relation.map((ref: { id: string }) => ref.id);
       };
-      rows.set(item.id, { id: item.id, review: editorState(props), name, parents: links('Parent Waiata'), groups: links('Groups') });
+      const versionName = props['Version Name']?.rich_text?.map((part: { plain_text: string; type?: string }) =>
+        !part.type || part.type === 'text' ? part.plain_text : '').join('').trim() || '';
+      const visibility = props['Website Visibility']?.select?.name || '';
+      rows.set(item.id, { id: item.id, versionName, visibility, review: editorState(props), name, parents: links('Parent Waiata'), groups: links('Groups') });
     }
     if (!page.has_more) break;
     cursor = page.next_cursor;
@@ -69,9 +72,9 @@ export async function readCatalog(client: NotionClient) {
     return names;
   }
   const entries = Array.from(waiata.values(), row => ({
-    id: row.id, review: row.review, name: row.name,
+    id: row.id, review: row.review, name: row.name, versionName: row.versionName, visibility: row.visibility,
     parentIds: row.parents.filter(id => waiata.has(id)),
-    parents: relate(row.parents, waiata, versions, row.name),
+    parents: relate(row.parents, waiata, versions, row.versionName || row.name),
     groups: relate(row.groups, ropu, repertoire, row.name),
   }));
   return {

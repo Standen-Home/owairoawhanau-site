@@ -41,7 +41,7 @@ async function exercise(width) {
   await page.route('**/*', async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (['/', '/app.js', '/styles.css'].includes(path))
+    if (['/', '/app.js', '/styles.css', '/presentation.js', '/presentation.css'].includes(path))
       return route.fulfill({ path: 'public' + (path === '/' ? '/index.html' : path) });
     if (path === '/api/resources') return route.fulfill({ json: { actor, resources: [{id:'r', name:'Guide',reviewStatus:'Approved'}] } });
     if (path === '/api/resources/r') {
@@ -158,6 +158,7 @@ async function exercise(width) {
     await shot('media');
     await field('Kupu').fill('**Ō**\n\n<img>');
     await button('Preview').click();
+    await page.locator('.wp-song').waitFor();
     assert.equal(await page.locator('.preview strong').textContent(), 'Ō');
     assert.equal(await page.locator('.preview img').count(), 0);
     await button('Changes').click();
@@ -313,6 +314,7 @@ async function exercise(width) {
   await kupu.fill('Edited');
   await button('Save draft').click();
   await page.getByText(/Refresh to check/).waitFor();
+  assert.ok(await button('Save draft').isDisabled());
   assert.equal(await kupu.inputValue(), 'Edited');
   await kupu.fill('Test\n\n<img>');
   assert.ok(await submit.isDisabled(), 'failed save invalidates submission even after undo');

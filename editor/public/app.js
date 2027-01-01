@@ -15,6 +15,15 @@ const previous = document.querySelector('#previous');
 const next = document.querySelector('#next');
 const pageSize = 20;
 let rows = [], page = 0, generation = 0;
+const drafts = new Map();
+const identity = user => JSON.stringify([user?.email, user?.role]);
+const draftKey = id => JSON.stringify([identity(actor), id]);
+const versionName = row => row.versionName?.trim() || row.name;
+window.addEventListener('beforeunload', event => {
+  if (!drafts.size && !writingRecord) return;
+  event.preventDefault();
+  event.returnValue = true;
+});
 
 function clearCatalog() {
   clearRecord();
@@ -53,7 +62,9 @@ catalogFilter.onchange = () => renderCatalog(0);
 function renderCatalog(index) {
   statuses(catalogFilter, rows.map(row => row.review));
   const term = fold(search.value.trim());
-  const matchesTerm = row => (!catalogFilter.value || row.review === catalogFilter.value) && Object.values(row).flat().some(name => fold(String(name)).includes(term));
+  const matchesTerm = row => (!catalogFilter.value || row.review === catalogFilter.value) &&
+    [row.name, row.versionName, row.parents, row.groups, row.waiata, row.visibility, row.review].flat()
+      .some(name => name && fold(name).includes(term));
   const matches = catalogFamilies().filter(family => family.some(matchesTerm));
   page = Math.min(index, Math.max(0, Math.ceil(matches.length / pageSize) - 1));
   const start = page * pageSize;
@@ -70,7 +81,7 @@ function renderCatalog(index) {
     if (family.length > 1) {
       tabs.setAttribute('role', 'group');
       tabs.setAttribute('aria-label', `Versions of ${family[0].name}`);
-      family.forEach((item, i) => tabs.append(action(i ? item.name : 'Main', () => select(item))));
+      family.forEach((item, i) => tabs.append(action(i ? versionName(item) : 'Main', () => select(item))));
       card.append(tabs);
     }
     card.append(panel);
@@ -83,13 +94,18 @@ function renderCatalog(index) {
         relation.textContent = `${label}: ${row[key].join(', ')}`;
         panel.append(relation);
       }
-      if (row.review) panel.append(node('span', row.review, 'badge'));
-      if (row.id) panel.append(action(`Open ${row.name}`, () => openRecord(row.id)));
+      if (row.review) panel.append(node('span', `Review: ${row.review}`, 'badge'));
+      if (catalogKind === 'waiata') panel.append(node('span', `Website visibility: ${row.visibility || 'Not set'}`, 'badge'));
+      if (row.id) panel.append(action(`Open ${row.parents?.length ? versionName(row) : row.name}`, () => openRecord(row.id)));
     }
     select(family.find(matchesTerm));
     results.append(card);
   }
   status.textContent = matches.length ? `${start + 1}–${start + results.childElementCount} of ${matches.length}` : 'No results found';
+  if (matches.length && catalogKind === 'waiata') {
+    const count = matches.flat().filter(row => row.parents?.length && matchesTerm(row)).length;
+    status.textContent += ` waiata · ${count} matching version${count === 1 ? '' : 's'}`;
+  }
   pages.hidden = matches.length <= pageSize;
   previous.disabled = page === 0;
   next.disabled = start + pageSize >= matches.length;
@@ -130,7 +146,12 @@ document.querySelectorAll('[data-go]').forEach(button => button.addEventListener
   if (catalogTabs.includes(button)) return openCatalog(button);
   show(button.dataset.go);
 }));
-window.addEventListener('pagehide', clearCatalog);
+window.addEventListener('pagehide', () => {
+  drafts.clear();
+  operationKeys.clear();
+  reviewList.replaceChildren();
+  clearCatalog();
+});
 const content = document.querySelector('#record-content');
 const recordState = document.querySelector('#record-state');
 const title = document.querySelector('#record-title');
@@ -175,7 +196,7 @@ function addKupuTools(panel, input) {
   input.addEventListener('input', update);
   update();
 }
-function workspace(panel, prefix, layout, controls, read, baseline, groups = new Map()) {
+function workspace(panel, prefix, layout, controls, read, baseline, groups = new Map(), record) {
   const tabs = node('div', '', 'views');
   const edit = node('div', '', 'editing');
   const jump = node('aside', '', 'jump');
@@ -234,6 +255,7 @@ function workspace(panel, prefix, layout, controls, read, baseline, groups = new
         after.append(node('h3', label), valueNode(key, values[key]));
       }
     }
+    if (!preview.hidden && record?.kind === 'Version') window.waiataPreview?.(preview, record, values);
     if (!changes.hidden) {
       if (before.childElementCount > 1) changes.append(before, after);
       else changes.append(node('p', 'No changes.'));
@@ -260,7 +282,7 @@ document.querySelector('#catalog-back').onclick = () => {
   show('catalog');
   search.focus();
 };
-async function openRecord(id) {
+async function openRecord(id, notice = '') {
   if (!actor || writingRecord) return;
   clearRecord();
   const ticket = generation;
@@ -271,16 +293,43 @@ async function openRecord(id) {
   recordState.textContent = 'Loading…';
   try {
     const record = await api(path);
-    if (active()) renderRecord(record, path, active);
+    if (record.id !== id) throw new Error('Unexpected record.');
+    if (active()) {
+      renderRecord(record, path, active);
+      if (notice) recordState.textContent = notice;
+    }
   } catch (error) {
-    if (active()) recordState.textContent = `Could not open record. ${error.message}`;
+    if (active()) recordState.textContent = `${notice} Could not open record. ${error.message}`.trim();
   }
 }
 function renderRecord(record, path, active) {
-  title.textContent = `${record.kind}: ${record.name}`;
+  const isVersion = record.kind === 'Version';
+  const family = catalogFamilies().find(items => items.some(row => row.id === record.id)) || [record];
+  title.textContent = isVersion ? `Waiata: ${family[0].parents?.[0] || family[0].name}` : `${record.kind}: ${record.name}`;
   title.focus();
   window.scrollTo(0, 0);
-  content.replaceChildren(node('p', `${record.status} · Website visibility: ${record.visibility || 'Not set'}`, 'badge'));
+  content.replaceChildren();
+  const cacheKey = draftKey(record.id);
+  const draft = drafts.get(cacheKey);
+  const stale = draft && (!record.revision || draft.revision !== record.revision || record.recovery || record.status === 'Submitted');
+  const host = node('div');
+  if (record.kind !== 'Group') {
+    const tabs = node('div', '', 'versions');
+    tabs.setAttribute('role', 'group');
+    tabs.setAttribute('aria-label', 'Waiata pages');
+    for (const row of family) {
+      const selected = row.id === record.id;
+      const label = row.parents?.length || (selected && isVersion) ? versionName(row) : 'Main page';
+      const tab = action(label, () => { if (!selected && active()) openRecord(row.id); });
+      tab.setAttribute('aria-label', label);
+      tab.setAttribute('aria-pressed', String(selected));
+      tab.append(node('small', `Review: ${(selected ? record.status : row.review) || 'Current'}`),
+        node('small', `Website visibility: ${(selected ? record.visibility : row.visibility) || 'Not set'}`));
+      if (!selected && drafts.has(draftKey(row.id))) tab.append(node('small', 'Unsaved changes'));
+      tabs.append(tab);
+    }
+    content.append(tabs, node('p', isVersion ? 'Changes affect only this version.' : 'These details are shared across all versions.'), host);
+  } else content.append(node('p', `${record.status} · Website visibility: ${record.visibility || 'Not set'}`, 'badge'));
   recordState.textContent = record.message || '';
   const admin = actor?.role === 'admin';
   if (!admin && record.kind === 'Group') {
@@ -297,6 +346,17 @@ function renderRecord(record, path, active) {
     return;
   }
   const fieldsPanel = node('div');
+  if (stale) {
+    const old = node('details');
+    old.append(node('summary', 'Copy your unsaved changes'), node('pre', JSON.stringify(draft.fields, null, 2)));
+    content.append(node('p', 'The revision changed. Copy your unsaved changes before discarding them.'), old,
+      action('Discard unsaved changes', () => {
+        if (!active() || writingRecord) return;
+        drafts.delete(cacheKey);
+        openRecord(record.id);
+      }, 'secondary danger'));
+    fieldsPanel.inert = true;
+  }
   const readers = new Map();
   const controls = new Map();
   content.append(fieldsPanel);
@@ -315,7 +375,7 @@ function renderRecord(record, path, active) {
         const box = node('input');
         box.type = 'checkbox';
         box.value = id;
-        box.checked = value.includes(id);
+        box.checked = (!stale && draft ? draft.fields[name] : value).includes(id);
         boxes.push(box);
         const label = node('label');
         label.append(box, text);
@@ -328,21 +388,23 @@ function renderRecord(record, path, active) {
     const label = node('label', name);
     const input = node('textarea');
     input.rows = name === 'Kupu' ? 12 : name.endsWith(' URL') || ['Video File','Name','Artist','Version Name','Source'].includes(name) ? 1 : 3;
-    input.value = value;
+    input.value = !stale && draft ? draft.fields[name] : value;
     label.append(input);
     controls.set(name, label);
-    readers.set(name, () => input.value);
+    // Textareas expose LF, even when the stored value uses CR or CRLF.
+    const normalized = value.replace(/\r\n?/g, '\n');
+    readers.set(name, () => input.value === normalized ? value : input.value);
 
   }
   const readFields = () => Object.fromEntries([...readers].map(([name, read]) => [name, read()]));
-  const snapshot = JSON.stringify(readFields());
+  const snapshot = JSON.stringify(record.fields);
   const dirty = () => snapshot !== JSON.stringify(readFields());
   const actions = node('div', '', 'sticky-actions');
   const buttons = new Map();
-  function add(label, op, style) {
+  function add(label, op, style, target = actions) {
     const button = action(label, () => send(op), style);
     buttons.set(op, button);
-    actions.append(button);
+    target.append(button);
   }
   const groupNames = new Map(record.groups.map(group => [group.id, group.name]));
   function version(label, fields) {
@@ -363,8 +425,19 @@ function renderRecord(record, path, active) {
     Classification: ['Category', 'Tags'], Words: ['Kupu', 'Translation', 'Meaning', 'Notes'],
     Audience: ['Groups', 'Private Message'], Media: ['Audio URL', 'Video URL', 'Video File', 'PDF URL', 'Image URL'],
     Website: ['Website Description']
-  }, controls, readFields, record.current, groupNames);
+  }, controls, readFields, record.current, groupNames, record);
+  if (isVersion) {
+    const loadVersion = async id => {
+      const other = await api(`/api/catalog/${encodeURIComponent(id)}`);
+      if (!active() || other.id !== id || other.kind !== 'Version') throw new Error('Unexpected version');
+      const local = drafts.get(draftKey(id));
+      return local && local.revision === other.revision && !other.recovery && other.status !== 'Submitted'
+        ? { ...other, fields: local.fields } : other;
+    };
+    window.waiataCompare?.(host, record, family, readFields, loadVersion);
+  }
   const comment = node('textarea');
+  const publishUnlisted = isVersion && record.visibility === 'Draft' && record.status === 'Submitted' && admin;
   comment.rows = 3;
   const self = !actor.email || !record.submittedBy || actor.email.toLowerCase() === record.submittedBy.toLowerCase();
   if (record.recovery) {
@@ -382,9 +455,22 @@ function renderRecord(record, path, active) {
     if (self) content.append(node('p', 'A reason is required to approve your own submission.'));
     comment.oninput = sync;
     add('Request changes', 'changes', 'secondary danger');
-    add('Approve', 'approve');
+    if (publishUnlisted) content.append(node('p', 'Approval publishes this version as Unlisted. Anyone with the link can view it.'));
+    add(publishUnlisted ? 'Approve and publish unlisted' : 'Approve', 'approve');
   } else {
+    if (isVersion || record.kind === 'Waiata') {
+      const tools = node('div', '', 'version-actions');
+      host.before(tools);
+      if (isVersion) {
+        add('Duplicate', 'duplicate', 'secondary', tools);
+        if (admin && ['Current','Approved'].includes(record.status) && record.visibility !== 'Draft') {
+          add('Archive version', 'archive', 'secondary danger', tools);
+        }
+        tools.append(node('small', 'Duplicate copies the saved original, not pending edits.'));
+      } else add('Add version', 'create', 'secondary', tools);
+    }
     add('Save draft', 'save');
+    if (record.initialChild) content.append(node('p', 'Choose Save draft before submitting this new version for review.'));
     if (admin && record.status === 'Approved') add('Retry publish', 'retry', 'secondary');
     if (record.status === 'Draft') add('Submit for review', 'submit', 'secondary');
   }
@@ -396,25 +482,45 @@ function renderRecord(record, path, active) {
     if (!record.history.length) content.append(node('p', 'No history yet.'));
   }
   content.append(actions);
-  let confirmed = true;
+  let confirmed = true, conflict = false;
   function allowed(op) {
     if ((op === 'changes' || (op === 'approve' && self)) && !comment.value.trim()) return false;
-    return !!record.revision && !writingRecord && active() && actions.isConnected &&
+    if (op === 'submit' && record.initialChild) return false;
+    if (stale && op !== 'recover') return false;
+    return !conflict && !!record.revision && !writingRecord && active() && actions.isConnected &&
       (op === 'save' || (confirmed && !dirty()));
   }
   function sync() {
     for (const [op, button] of buttons) button.disabled = !allowed(op);
   }
   fieldsPanel.oninput = () => {
-    recordState.textContent = dirty() ? 'Unsaved changes' : '';
+    if (!active() || !actions.isConnected || stale || writingRecord) return;
+    if (dirty()) drafts.set(cacheKey, {revision:record.revision, fields:readFields()});
+    else drafts.delete(cacheKey);
+    if (!conflict) recordState.textContent = dirty() ? 'Unsaved changes' : '';
     sync();
   };
   sync();
+  if (draft && !stale) recordState.textContent = 'Unsaved changes';
   let retry;
   async function send(op) {
     if (!allowed(op)) return;
-    const payload = op === 'recover' ? { action: op, recovery: record.recovery }
+    let payload = op === 'recover' ? { action: op, recovery: record.recovery }
       : { action: op, revision: record.revision, comment: comment.value.trim() };
+    if (op === 'create' || op === 'duplicate') {
+      const name = window.prompt('Name the new version')?.trim();
+      if (!name) return;
+      payload = { action: op, revision: record.revision, versionName: name };
+    }
+    if (op === 'archive') {
+      const reason = window.prompt('Why are you archiving this version?')?.trim();
+      if (!reason || !window.confirm(`Archive ${record.fields['Version Name'] || record.name}? This will unpublish the version and set its website visibility to Draft.`)) return;
+      payload.comment = reason;
+    }
+    if (op === 'approve' && publishUnlisted) {
+      if (!window.confirm('Approve and publish this version as Unlisted? Anyone with the link can view it.')) return;
+      payload.visibility = 'Unlisted';
+    }
     if (op === 'save') {
       confirmed = false;
       payload.fields = readFields();
@@ -426,11 +532,43 @@ function renderRecord(record, path, active) {
     comment.disabled = fieldsPanel.inert = true;
     recordState.textContent = 'Saving…';
     try {
-      const result = await api(path, { method: 'POST', headers: { 'Idempotency-Key': retry.key },
+      let result = await api(path, { method: 'POST', headers: { 'Idempotency-Key': retry.key },
         body: JSON.stringify({ ...payload, key: retry.key }) });
       if (!active()) return;
+      if (op === 'recover' && result.action === 'check' && result.id === record.id && result.absence) {
+        recordState.textContent = 'No Version found. Recovery is still open.';
+        if (!confirm('No Version found. If you have checked that the version is missing, close this request? A delayed version may still appear. This will not create another copy.')) return;
+        const confirmationKey = key();
+        result = await api(path, { method:'POST', headers:{'Idempotency-Key':confirmationKey},
+          body:JSON.stringify({ ...payload, confirmAbsent:result.absence, key:confirmationKey }) });
+        if (!active()) return;
+      }
+      const completed = op === 'recover' ? result.action : op;
+      if (completed === 'absent' && result.id === record.id) {
+        lockRecord(false);
+        return openRecord(record.id, 'Request closed. No creation retried. Check the catalogue before adding another version.');
+      }
+      if (['create', 'duplicate', 'archive'].includes(completed)) {
+        if (!result.id || (completed === 'archive') !== (result.id === record.id)) {
+          throw new Error('Refresh the catalogue to check the result.');
+        }
+        const notice = completed !== 'archive' ? '' : result.publication?.dispatched
+          ? 'Archived. Unpublishing requested.'
+          : 'Archived, but unpublishing was not confirmed. The website may still be live. Use Retry publish.';
+        await loadCatalog(page);
+        if (!active()) return;
+        lockRecord(false);
+        if (!rows.some(row => row.id === result.id)) {
+          clearRecord();
+          show('catalog');
+          status.textContent = notice || 'Action completed. Reopen the catalogue to check the result.';
+          return;
+        }
+        return openRecord(result.id, notice);
+      }
       if (result.id !== record.id || !result.revision) throw new Error('Reopen the record to check the result.');
-      if (op === 'approve') {
+      if (op === 'save') drafts.delete(cacheKey);
+      if (completed === 'approve') {
         // Approval can change names and relationships on other cards too.
         await loadCatalog(page);
         if (!active()) return;
@@ -444,10 +582,12 @@ function renderRecord(record, path, active) {
       lockRecord(false);
       renderRecord(result, path, active);
     } catch (error) {
-      if (active()) recordState.textContent = `Could not complete action. ${error.message}`;
+      conflict = error.status === 409 || error.cause === 'refreshRequired';
+      if (active()) recordState.textContent = `Could not complete action. ${error.message}${conflict ? ' Reopen this record before trying again.' : ''}`;
     } finally {
       if (writingRecord) lockRecord(false);
-      comment.disabled = fieldsPanel.inert = false;
+      comment.disabled = false;
+      fieldsPanel.inert = !!stale;
       sync();
     }
   }
@@ -472,14 +612,15 @@ async function api(path, options = {}) {
     ...options.headers,
   } });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Something went wrong');
-  if (data.refreshRequired) throw new Error('Refresh to check the result before retrying');
+  if (!response.ok) throw Object.assign(new Error(data.error || 'Something went wrong'), {status:response.status});
+  if (data.refreshRequired) throw new Error('Refresh to check the result before retrying', {cause:'refreshRequired'});
   if (options.body && operationKeys.get(operation) === retry) operationKeys.delete(operation);
   return data;
 }
 function escape(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function renderCards(items=resources){list.innerHTML=items.map(item=>`<article class="card"><h2>${escape(item.name||'Untitled resource')}</h2><p>${escape(item.summary||'No summary yet')}</p><span class="badge">${escape(item.reviewStatus||'Draft')}</span><button type="button" data-edit="${escape(item.id)}">Edit</button></article>`).join('');list.querySelectorAll('[data-edit]').forEach(button=>button.addEventListener('click',()=>openResource(button.dataset.edit)));document.querySelector('#list-state').textContent=items.length?`${items.length} resource${items.length===1?'':'s'}`:'No resources found';}
 async function load() {
+  const previousActor = identity(actor);
   try {
     const data = await api('/api/resources');
     resources = data.resources;
@@ -491,7 +632,12 @@ async function load() {
     document.querySelector('#list-state').textContent = `Could not load resources. ${error.message}`;
   }
   catalogTabs.forEach(button => { button.hidden = !actor; });
-  if (!actor) clearCatalog();
+  if (!actor || previousActor !== identity(actor)) {
+    reviewList.replaceChildren();
+    drafts.clear();
+    operationKeys.clear();
+    clearCatalog();
+  }
 }
 const visibility = document.querySelector('#visibility');
 const visibilityWrap = document.querySelector('#visibility-wrap');
@@ -624,7 +770,47 @@ function filterResources() {
 }
 resourceFilter.onchange = filterResources;
 document.querySelector('#search').addEventListener('input', filterResources);
-function renderReview(){const queue=resources.filter(item=>item.reviewStatus==='Under Review'&&item.submitted);document.querySelector('#review-state').textContent=queue.length?`${queue.length} awaiting review`:'Nothing is waiting for review';reviewList.innerHTML=queue.map(item=>`<article class="card"><h2>${escape(item.name)}</h2><p>${escape(item.summary)}</p><button type="button" data-review="${escape(item.id)}">Review changes</button></article>`).join('');reviewList.querySelectorAll('[data-review]').forEach(button=>button.addEventListener('click',()=>openReview(button.dataset.review)));}
+async function renderReview() {
+  const ticket = generation;
+  const queue = resources.filter(item => item.reviewStatus === 'Under Review' && item.submitted);
+  const state = document.querySelector('#review-state');
+  reviewList.hidden = false;
+  document.querySelector('#comparison').hidden = true;
+  reviewList.innerHTML = queue.map(item => `<article class="card"><h2>${escape(item.name)}</h2><p>${escape(item.summary)}</p><button type="button" data-review="${escape(item.id)}">Review changes</button></article>`).join('');
+  reviewList.querySelectorAll('[data-review]').forEach(button => button.addEventListener('click', () => openReview(button.dataset.review)));
+  const count = n => n ? `${n} awaiting review` : 'Nothing is waiting for review';
+  state.textContent = count(queue.length);
+  if (actor?.role !== 'admin') return;
+  state.textContent = 'Checking catalogue submissions…';
+  try {
+    const data = await api('/api/catalog');
+    if (ticket !== generation) return;
+    let total = queue.length;
+    for (const kind of ['waiata', 'groups']) {
+      for (const row of data[kind].filter(item => item.review === 'Submitted')) {
+        const name = row.parents?.length ? `${row.parents[0]} · ${versionName(row)}` : row.name;
+        const card = node('article', '', 'card');
+        card.append(node('h2', kind === 'waiata' ? 'Waiata' : 'Group'), action(`Review ${name}`, () => {
+          if (ticket !== generation || writingRecord || actor?.role !== 'admin') return;
+          clearCatalog();
+          catalogKind = kind;
+          rows = data[kind];
+          document.querySelector('#catalog-title').textContent = kind === 'waiata' ? 'Waiata' : 'Groups';
+          statuses(catalogFilter, rows.map(item => item.review));
+          catalogFilter.value = 'Submitted';
+          search.disabled = false;
+          renderCatalog(0);
+          openRecord(row.id);
+        }));
+        reviewList.append(card);
+        total++;
+      }
+    }
+    state.textContent = count(total);
+  } catch {
+    if (ticket === generation) state.textContent = 'Could not check catalogue submissions. Select Review queue to retry.';
+  }
+}
 async function openReview(id) {
   try {
     const data = await api(`/api/resources/${encodeURIComponent(id)}`);

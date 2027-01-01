@@ -29,8 +29,10 @@ describe('phone-first editor UI', () => {
   });
 
   it('binds retry keys and save confirmations to the submitted body', () => {
-    expect(html).toContain('/app.js?v=workspace1');
-    expect(html).toContain('/styles.css?v=workspace1');
+    expect(html).toMatch(/presentation\.js\?v=versions2[\s\S]*app\.js/);
+    expect(html).toContain('/presentation.css?v=versions2');
+    expect(html).toContain('/app.js?v=versions2');
+    expect(html).toContain('/styles.css?v=versions2');
     expect(script).toContain('?view=edit');
     expect(html).toContain('id="visibility-wrap" hidden');
     expect(html).toContain('value="Unlisted"');
@@ -71,9 +73,11 @@ describe('phone-first editor UI', () => {
     };
     vi.stubGlobal('window', element());
     vi.stubGlobal('document', { querySelectorAll: (s: string) => s === '[data-go]' ? [queue] : [], querySelector: (s: string) => nodes[s] ?? element() });
-    const writes: RequestInit[] = [];
+    const writes: RequestInit[] = [], reads: string[] = [];
     let resolve!: (response: Response) => void, reject!: (error: Error) => void;
     vi.stubGlobal('fetch', (path: string, options: RequestInit) => {
+      if (!options.body) reads.push(path);
+      if (path === '/api/catalog') return Response.json({ waiata: [], groups: [] });
       if (!options.body) return Response.json(path === '/api/resources'
         ? { resources: [{ id: 'r', reviewStatus: 'Under Review', submitted: true }], actor: { role, email: 'Me@example.org' } }
         : { id: 'r', fields: { name: 'Original' }, proposed: { websiteVisibility }, hash: 'original',
@@ -86,7 +90,7 @@ describe('phone-first editor UI', () => {
     await import('../public/app.js');
     await edit.fire('click');
     return {
-      current, proposed, action, reason, comment, reasonWrap,
+      current, proposed, action, reason, comment, reasonWrap, reads,
       openReview() { queue.fire('click'); return proposal.fire('click'); },
       approve: () => approve.fire('click'), close: () => close.fire('click'),
       writes, state, saved, controls, visibility, wrap, buttons: () => [save.disabled, submit.disabled],
@@ -122,6 +126,12 @@ describe('phone-first editor UI', () => {
     expect(ui.state.textContent).toBe('Unsaved changes');
     ui.review();
     expect(ui.writes).toHaveLength(2);
+  });
+
+  it.each(['admin', 'editor', 'approver'])('loads catalogue submissions only for admins in review (%s)', async role => {
+    const ui = await editor(role);
+    await ui.openReview();
+    expect(ui.reads.includes('/api/catalog')).toBe(role === 'admin');
   });
 
   it('distinguishes the proposal from current website visibility in review', async () => {

@@ -21,8 +21,9 @@ function fixture(source = groups) {
     Description: rich(), 'Website Description': rich(), 'Editor State': rich(), 'Editor Proposal': rich(),
     'Submitted Hash': rich(), 'Submitted At': { date: null }, 'Submitted By Email': { email: null } };
   const page = { id, parent: { data_source_id: source }, properties: props };
+  const versions: any[] = [];
   const pending: any[] = [], logs: any[] = [], patches: any[] = [], calls: string[] = [];
-  const flags = { cursorFault: '', logStatus: 0, patchStatus: 0, drop: false, failDispatch: true, dropLog: false };
+  const flags = { cursorFault: '', logStatus: 0, patchStatus: 0, drop: false, failDispatch: true, dropLog: false, lostCreate: false, brokenScan:false };
   const multi = (...names: string[]) => ({ type: 'multi_select', multi_select: { options: names.map(name => ({ name, color: 'red' })) } });
   const schema = { Category: multi('Z', 'A'), Tags: multi('One', 'Two') };
   const fetcher: typeof fetch = async (url, init) => {
@@ -38,13 +39,34 @@ function fixture(source = groups) {
       return Response.json(page);
     }
     if (path === '/v1/data_sources/logs/query') {
-      expect(JSON.stringify(body.filter)).toContain(id);
+      expect(body.filter.property).toBe('Catalog ID');
+      const target = body.filter.rich_text.equals;
+      const filtered = logs.filter(row => row.properties['Catalog ID'].rich_text[0].text.content === target);
       if (flags.cursorFault) return Response.json({ results: [], has_more: true,
         next_cursor: flags.cursorFault === 'missing' ? null : 'loop' });
       const start = Number(body.start_cursor ?? 0);
       const end = start + 100;
-      return Response.json({ results: logs.slice(start, end), has_more: end < logs.length,
-        next_cursor: end < logs.length ? String(end) : null });
+      return Response.json({ results: filtered.slice(start, end), has_more: end < filtered.length,
+        next_cursor: end < filtered.length ? String(end) : null });
+    }
+    if (path === `/v1/data_sources/${songs}/query`) {
+      if (body.filter || body.start_cursor) return Response.json({ results: versions, has_more: false });
+      return Response.json({ results: [page], has_more: true, next_cursor: flags.brokenScan ? null : 'next' });
+    }
+    const version = versions.find(v => path === `/v1/pages/${v.id}`);
+    if (version) {
+      if (init?.method === 'PATCH') Object.assign(version.properties, body.properties);
+      return Response.json(version);
+    }
+    if (path === '/v1/pages' && body.parent.data_source_id === songs) {
+      const row = { ...body, id: crypto.randomUUID(), properties: {
+        'Submitted Hash': rich(), 'Submitted At': { date: null }, 'Submitted By Email': { email: null },
+        'Display Order': { number: null }, Tags: { multi_select: [] }, Category: { multi_select: [] },
+        Featured: { checkbox: false }, Groups: { relation: [] }, Public: { checkbox: false },
+        ...Object.fromEntries(['Audio','Video','PDF','Image'].map(k => [k + ' URL', { url: null }])), ...body.properties } };
+      versions.push(row);
+      if (flags.lostCreate) return new Response(null, { status: 503 });
+      return Response.json(row);
     }
     if (path === '/v1/pages') {
       if (flags.logStatus) return new Response(null, { status: flags.logStatus });
@@ -71,7 +93,7 @@ function fixture(source = groups) {
     }), env);
     return { code: response.status, ...await response.json<any>() };
   }
-  return { id, props, page, pending, logs, patches, calls, request, flags, schema };
+  return { id, props, page, pending, logs, patches, calls, request, flags, schema, versions };
 }
 
 it.each(['reader', 'other'])('returns only current read-only content for %s', async user => {
@@ -391,10 +413,252 @@ it('keeps legacy Group drafts and limits image access to admins', async () => {
   expect(approved.current.Name).toBe('Legacy');
 });
 
+it.each([
+  ['Draft','good','Ready','hidden',' ',409], ['Public','good','Ready','hidden','',409],
+  ['Unlisted','good','Ready','hidden','Reviewed',200], ['Draft','tōpū-1','Needs group review','hidden','Reviewed',200],
+  ['Draft','../bad','Ready','','Reviewed',409], ['Draft','','Ready','','Reviewed',409],
+  ['Draft','good','Under Review','','Reviewed',409],
+] as const)('checks Version release %s %s %s fallback=%s kupu=%s', async (visibility, slug, status, fallback, Kupu, code) => {
+  const f = songFixture('Version');
+  f.props['Website Visibility'].select.name = visibility;
+  f.props['Review Status'].select.name = status;
+  f.props['Version Slug'] = { rich_text: [{ plain_text: slug }] };
+  f.props['Website Body Markdown'] = { rich_text: [{ plain_text: fallback }] };
+  f.props.Kupu.rich_text.push({ plain_text: 'Original' });
+  const parent = songFixture('Waiata').page;
+  parent.id = f.props['Parent Waiata'].relation[0].id;
+  parent.properties['Editor Baseline'] = { rich_text: [{ plain_text: await catalogHash(parent, 'Waiata') }] };
+  f.versions.push(parent);
+  const saved = await f.request({ ...op(await f.request(), 'save'), fields: { Kupu } }, 'reader');
+  const review = await f.request(op(saved,'submit'), 'reader');
+  expect(review.status).toBe('Submitted');
+  const result = await f.request({ ...op(review,'approve'), visibility: visibility === 'Draft' ? 'Unlisted' : undefined });
+  expect(result.code).toBe(code);
+  expect(JSON.stringify(result)).not.toContain('hidden');
+  expect(f.patches).toHaveLength(code === 200 ? 3 : 2);
+  expect(f.calls.some(path => path.endsWith('dispatches'))).toBe(code === 200);
+  expect(f.props['Website Body Markdown'].rich_text[0].plain_text).toBe(fallback);
+});
+
+it('reports pending publication after approval history recovery without rewriting the Version', async () => {
+  const f = songFixture('Version');
+  const saved = await f.request({ ...op(await f.request(), 'save'), fields: { Kupu: 'Reviewed' } }, 'reader');
+  const review = await f.request(op(saved, 'submit'), 'reader');
+  f.flags.logStatus = 400;
+  await f.request(op(review, 'approve'));
+  f.flags.logStatus = 0;
+  const { recovery } = await f.request();
+  expect(recovery).toBeTruthy();
+  const result = await f.request({ action:'recover', recovery });
+  expect(result).toMatchObject({ code:200, status:'Approved', action:'approve', message:expect.stringContaining('Retry publish') });
+  expect(f.patches).toHaveLength(3);
+  expect(f.calls.some(path => path.endsWith('dispatches'))).toBe(false);
+});
+
+it('requires explicit admin Unlisted approval to release a Draft Version without content changes', async () => {
+  const f = songFixture('Version');
+  f.props['Website Visibility'].select.name = 'Draft';
+  const saved = await f.request({ ...op(await f.request(), 'save'), fields: {} }, 'reader');
+  const review = await f.request(op(saved, 'submit'), 'reader');
+  expect(review.status).toBe('Submitted');
+  const approve = op(review, 'approve');
+  expect((await f.request(approve)).code).toBe(400);
+  expect((await f.request({ ...approve, visibility: 'Public' })).code).toBe(400);
+  const release = { ...approve, visibility: 'Unlisted' };
+  expect((await f.request(release, 'other')).code).toBe(403);
+  const parent = songFixture('Waiata').page;
+  parent.id = f.props['Parent Waiata'].relation[0].id;
+  f.versions.push(parent);
+  for (const [visibility, status] of [['Draft','Ready'], ['Public','Under Review'], ['Unknown','Ready']]) {
+    parent.properties['Website Visibility'].select.name = visibility;
+    parent.properties['Review Status'].select.name = status;
+    parent.properties['Editor Baseline'] = { rich_text: [{ plain_text: await catalogHash(parent, 'Waiata') }] };
+    expect((await f.request(release)).code).toBe(409);
+    expect(f.patches).toHaveLength(2);
+    expect(f.calls.some(path => path.endsWith('dispatches'))).toBe(false);
+  }
+  parent.properties['Website Visibility'].select.name = 'Public';
+  expect((await f.request(release)).code).toBe(409); // stale baseline
+  parent.properties['Editor Baseline'] = { rich_text: [{ plain_text: await catalogHash(parent, 'Waiata') }] };
+  expect(await f.request(release)).toMatchObject({ status: 'Approved', visibility: 'Unlisted' });
+  expect(f.props['Submitted Hash'].rich_text[0].text.content).toBe(await catalogHash(f.page, 'Version'));
+});
+
+it.each(['reader','other','a'])('creates one verified nonpublic Version from main for %s', async user => {
+  const f = songFixture('Waiata');
+  const { revision } = await f.request(undefined, user);
+  const create = { action: 'create', key: crypto.randomUUID(), revision, versionName: 'Tōpū 1' };
+  const result = await f.request(create, user);
+  expect(result.code).toBe(200);
+  const row = f.versions[0];
+  expect(result).toEqual({ code: 200, action: 'create', id: row.id });
+  expect(row.parent).toEqual({ type: 'data_source_id', data_source_id: songs });
+  expect(row.properties).toMatchObject({ 'Website Visibility': { select: { name: 'Draft' } },
+    'Record Type': { select: { name: 'Version' } }, 'Default Version': { checkbox: false },
+    'Parent Waiata': { relation: [{ id: f.id }] }, 'Review Status': { select: { name: 'Needs content review' } } });
+  expect(row.properties['Version Slug'].rich_text[0].text.content).toMatch(/^topu-1(-[a-z0-9]+)*$/);
+  expect(row.properties['Editor Baseline'].rich_text[0].text.content).toBe(await catalogHash(row, 'Version'));
+  expect(await f.request(undefined, 'reader', origin, row.id)).toMatchObject({ initialChild: true, status: 'Draft', fields: { 'Version Name': 'Tōpū 1' } });
+  expect(await f.request(create, user)).toEqual(result);
+  expect(f.versions).toHaveLength(1);
+  expect(f.logs).toHaveLength(1);
+  expect(f.patches).toHaveLength(0);
+});
+
+it('archives only nondefault Versions with no pending work and retries unpublishing', async () => {
+  const f = songFixture('Version');
+  f.props['Website Visibility'].select.name = 'Public';
+  f.props['Default Version'] = { checkbox: false };
+  const archive = op(await f.request(), 'archive', 'Withdraw');
+  expect((await f.request(archive, 'other')).code).toBe(403);
+  expect((await f.request({ ...archive, comment: ' ' })).code).toBe(400);
+  expect((await f.request(archive)).code).toBe(409);
+  const sibling = structuredClone(f.page);
+  sibling.id = crypto.randomUUID();
+  sibling.properties['Default Version'].checkbox = true;
+  sibling.properties['Editor Baseline'] = { rich_text: [{ plain_text: await catalogHash(sibling, 'Version') }] };
+  f.versions.push(sibling);
+  expect(await f.request(archive)).toMatchObject({ code: 200, action: 'archive', id: f.id, publication: { dispatched: false } });
+  expect(await f.request(archive)).toMatchObject({ code: 200, action: 'archive', id: f.id, publication: { dispatched: null } });
+  expect(f.patches).toHaveLength(1);
+  expect(f.props['Website Visibility'].select.name).toBe('Draft');
+  expect(f.props['Submitted Hash'].rich_text[0].text.content).toBe(await catalogHash(f.page, 'Version'));
+  expect(f.calls.filter(path => path.endsWith('dispatches'))).toHaveLength(1);
+  f.flags.failDispatch = false;
+  expect((await f.request(op(await f.request(), 'retry'))).publication.dispatched).toBe(true);
+});
+
+it('reports failed unpublish dispatch after archive audit recovery without repeating the patch', async () => {
+  const f = songFixture('Version');
+  f.props['Default Version'] = { checkbox: false };
+  f.flags.logStatus = 429;
+  expect((await f.request(op(await f.request(), 'archive', 'Withdraw'))).code).toBe(429);
+  f.flags.logStatus = 0;
+  const { recovery } = await f.request();
+  expect(await f.request({ action: 'recover', recovery, key: crypto.randomUUID() })).toMatchObject({
+    code: 200, action: 'archive', id: f.id, publication: { dispatched: false } });
+  expect(f.patches).toHaveLength(1);
+  expect(f.calls.filter(path => path.endsWith('dispatches'))).toHaveLength(1);
+});
+
+it('protects default Versions and drafts from archive', async () => {
+  for (const isDefault of [true, false]) {
+    const f = songFixture('Version');
+    f.props['Default Version'] = { checkbox: isDefault };
+    const record = await f.request();
+    const target = isDefault ? record : await f.request({ ...op(record, 'save'), fields: { Notes: 'Pending' } });
+    expect((await f.request(op(target, 'archive', 'Withdraw'))).code).toBe(409);
+    expect(f.patches).toHaveLength(isDefault ? 0 : 1);
+  }
+});
+
+it('duplicates canonical content and bold ranges, never source proposals or publication controls', async () => {
+  const f = songFixture('Version');
+  f.props.Kupu.rich_text.push({ plain_text: 'Tōpū', annotations: { bold: true } });
+  f.props['Audio URL'] = { url: '/track.mp3' };
+  f.props['Default Version'] = { checkbox: true };
+  const saved = await f.request({ ...op(await f.request(), 'save'), fields: { Kupu: 'Pending' } });
+  const duplicate = { ...op(saved, 'duplicate'), versionName: 'Second' };
+  expect((await f.request(duplicate, 'other')).code).toBe(200);
+  const row = f.versions[0];
+  expect(row.properties['Parent Waiata']).toEqual(f.props['Parent Waiata']);
+  expect((await f.request(undefined, 'a', origin, row.id)).initialChild).toBe(true);
+  expect(row.properties['Default Version'].checkbox).toBe(false);
+  expect(row.properties['Website Visibility'].select.name).toBe('Draft');
+  expect((await f.request(undefined, 'reader', origin, row.id)).fields).toMatchObject({ Kupu: '**Tōpū**', 'Audio URL': '/track.mp3' });
+  expect((await f.request()).fields.Kupu).toBe('Pending');
+});
+
+it.each(['create','duplicate'])('requires two complete absence checks and actor confirmation for %s', async action => {
+  const f = songFixture(action === 'create' ? 'Waiata' : 'Version');
+  const body = { ...op(await f.request(),action), versionName:'Practice' };
+  f.flags.lostCreate = true;
+  expect((await f.request(body,'reader')).code).toBe(502);
+  f.versions.pop(); // simulate no insert
+  const { recovery } = await f.request(undefined,'reader');
+  const recover = { action:'recover', recovery };
+  const send = (data:any) => f.request(data,'reader');
+  expect((await send({...recover, confirmAbsent:true})).code).toBe(409);
+  f.flags.brokenScan = true;
+  expect((await send(recover)).code).toBe(409);
+  f.flags.brokenScan = false;
+  const { absence } = await send(recover);
+  expect(absence).toBeTruthy();
+  const confirm = {...recover, confirmAbsent:absence, key:crypto.randomUUID()};
+  expect((await f.request(confirm,'other')).code).toBe(409);
+  expect((await f.request()).recovery).toBeUndefined();
+  expect((await send(body)).code).toBe(409);
+  f.flags.brokenScan = true;
+  expect((await send(confirm)).code).toBe(409);
+  f.flags.brokenScan = false;
+  expect(await send(confirm)).toMatchObject({code:200,action:'absent',id:f.id});
+  expect(f.logs).toHaveLength(1);
+  expect((await send(body)).code).toBe(409);
+  expect((await send(confirm)).code).toBe(409);
+  expect(f.versions).toHaveLength(0);
+  expect((await send({...op(await f.request(),'save'),fields:{}})).code).toBe(200);
+});
+
+it('recovers a delayed child on page two and never clears an uncertain audit', async () => {
+  const f = songFixture('Waiata');
+  f.flags.lostCreate = true;
+  await f.request({...op(await f.request(),'create'),versionName:'Late'});
+  const late = f.versions.pop();
+  const recover = {action:'recover',recovery:(await f.request()).recovery};
+  const {absence} = await f.request(recover);
+  expect(absence).toBeTruthy();
+  f.versions.push(late);
+  f.flags.dropLog = true;
+  const confirm = {...recover,confirmAbsent:absence};
+  expect((await f.request(confirm)).code).toBe(409);
+  expect(f.pending).toHaveLength(1);
+  expect((await f.request(confirm)).code).toBe(409);
+  expect((await f.request()).recovery).toBe(recover.recovery);
+  f.logs.push(f.pending[0]);
+  expect(await f.request(recover)).toMatchObject({action:'create',id:late.id});
+  expect(f.pending).toHaveLength(1);
+});
+
+it('reconciles a lost create response and a rejected audit without a second version', async () => {
+  const f = songFixture('Waiata');
+  const create = { ...op(await f.request(), 'create'), versionName: 'Practice' };
+  f.flags.lostCreate = true;
+  expect((await f.request(create, 'reader')).code).toBe(502);
+  expect((await f.request(create, 'other')).code).toBe(409);
+  f.flags.logStatus = 429;
+  expect((await f.request(create, 'reader')).code).toBe(429);
+  f.flags.logStatus = 0;
+  const { recovery } = await f.request(undefined, 'reader');
+  expect(await f.request({ action: 'recover', recovery }, 'reader')).toEqual({ code: 200, action: 'create', id: f.versions[0].id });
+  expect(f.versions).toHaveLength(1);
+  expect(f.logs).toHaveLength(1);
+});
+
+it('blocks child edits until the source audit is verified and rejects changed creation retries', async () => {
+  const f = songFixture('Waiata');
+  const body = { ...op(await f.request(), 'create'), versionName: 'Practice' };
+  f.flags.logStatus = 429;
+  expect((await f.request(body)).code).toBe(429);
+  f.flags.logStatus = 0;
+  const child = f.versions[0].id;
+  const request = (data?: any) => f.request(data, 'reader', origin, child);
+  const edit = { ...op(await request(), 'save'), fields: { Kupu: 'New' } };
+  expect((await request(edit)).code).toBe(409);
+  expect((await f.request(body)).code).toBe(200);
+  expect((await f.request({ ...body, versionName: 'Changed' })).code).toBe(409);
+  expect(f.versions).toHaveLength(1);
+  const draft = await request(edit);
+  expect(draft.initialChild).toBeFalsy();
+  const submitted = await request(op(draft, 'submit'));
+  expect(await f.request({ ...op(submitted, 'approve'), visibility: 'Unlisted' }, 'a', origin, child))
+    .toMatchObject({ visibility: 'Unlisted', current: { Kupu: 'New' } });
+});
+
 function songFixture(kind: string) {
   const f = fixture(songs);
   Object.assign(f.props, { 'Record Type': { select: { name: kind } }, 'Website Visibility': { select: { name: 'Unlisted' } },
-    'Review Status': { select: { name: 'Ready' } }, Artist: rich(), Kupu: rich(), Groups: { relation: [] },
+    'Version Slug': { rich_text: [{ plain_text: 'valid' }] }, 'Website Body Markdown': rich(),
+    'Review Status': { select: { name: 'Ready' } }, 'Website Slug': { rich_text: [{ plain_text: 'song' }] }, Artist: rich(), Kupu: rich(), Groups: { relation: [] },
     'Parent Waiata': { relation: kind === 'Version' ? [{ id: crypto.randomUUID() }] : [] } });
   return f;
 }

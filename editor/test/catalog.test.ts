@@ -33,6 +33,8 @@ const groups = '41c090a1-a19f-8014-b71c-000b2a73c8cb';
 function row(source: string, id: string, name: string, parent = '', group = '') {
   return { id, parent: { data_source_id: source }, properties: {
     'Editor State': { rich_text: id === 'v' ? [{ plain_text: 'Draft' }] : [] }, Name: { title: [{ plain_text: name }] }, Kupu: { rich_text: [{ plain_text: 'not for display' }] },
+    'Version Name': { rich_text: parent ? [{ plain_text: 'Ō Wairoa' }] : [] },
+    'Website Visibility': { select: { name: parent ? 'Unlisted' : 'Public' } },
     'Parent Waiata': { relation: parent ? [{ id: parent }] : [] },
     Groups: { relation: group ? [{ id: group }] : [] },
   } };
@@ -49,11 +51,11 @@ it.each(['admin', 'editor', 'approver'])('resolves catalog relations for %s', as
     return Response.json(second ? { results: [row(songs, 'p', 'Song')], has_more: false }
       : { results: [row(songs, 'v', 'Version', 'p', 'g'), row(songs, 'blank', '')], has_more: true, next_cursor: 'next' });
   }, role);
-  const path = `/v1/data_sources/${songs}/query?filter_properties=title&filter_properties=%3FoZS&filter_properties=y%60VN&filter_properties=a%3Fb`;
+  const path = `/v1/data_sources/${songs}/query?filter_properties=title&filter_properties=%3FoZS&filter_properties=y%60VN&filter_properties=jxrq&filter_properties=oCr%5E&filter_properties=a%3Fb`;
   expect(calls.sort()).toEqual([path, path, `/v1/data_sources/${groups}/query?filter_properties=title&filter_properties=a%3Fb`].sort());
   expect(await result.json()).toEqual({ waiata: [
-    { id: 'v', review: 'Draft', name: 'Version', parentIds: ['p'], parents: ['Song'], groups: ['Rōpū'], versions: [] },
-    { id: 'p', review: 'Current', name: 'Song', parentIds: [], parents: [], groups: [], versions: ['Version'] },
+    { id: 'v', review: 'Draft', name: 'Version', versionName: 'Ō Wairoa', visibility: 'Unlisted', parentIds: ['p'], parents: ['Song'], groups: ['Rōpū'], versions: [] },
+    { id: 'p', review: 'Current', name: 'Song', versionName: '', visibility: 'Public', parentIds: [], parents: [], groups: [], versions: ['Ō Wairoa'] },
   ], groups: [{ id: 'g', review: 'Current', name: 'Rōpū', waiata: ['Version'] }] });
 });
 

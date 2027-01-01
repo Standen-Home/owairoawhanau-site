@@ -8,7 +8,7 @@ import { approveResource, approveUnpublish, hashFields, publishResource, request
 const MAX_BODY = 64 * 1024;
 const SECURITY_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-store',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://owairoawhanau.co.nz; media-src 'self' https://owairoawhanau.co.nz; connect-src 'self' https://owairoawhanau.co.nz; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',

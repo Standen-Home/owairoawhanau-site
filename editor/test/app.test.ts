@@ -79,7 +79,12 @@ describe('HTTP API guardrails', () => {
   it('returns security headers, no CORS header, and no-store', async () => {
     const app = createApp({ fetcher: vi.fn<typeof fetch>().mockResolvedValueOnce(response({ results: [], has_more: false })) });
     const result = await app.fetch(request('/api/resources', { method: 'GET' }), baseEnv);
-    expect(result.headers.get('content-security-policy')).toContain("default-src 'self'");
+    const policy = result.headers.get('content-security-policy');
+    expect(policy).toContain("default-src 'self'; script-src 'self';");
+    for (const directive of ['img-src', 'media-src', 'connect-src']) {
+      expect(policy).toContain(`${directive} 'self' https://owairoawhanau.co.nz;`);
+    }
+    expect(result.headers.get('referrer-policy')).toBe('no-referrer');
     expect(result.headers.get('x-content-type-options')).toBe('nosniff');
     expect(result.headers.get('cache-control')).toBe('no-store');
     expect(result.headers.has('access-control-allow-origin')).toBe(false);

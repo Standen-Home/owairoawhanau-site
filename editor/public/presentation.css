@@ -1,0 +1,35 @@
+.wp-compare { background: white; border-radius: .7rem; padding: 0 1rem 1rem; margin-bottom: 1rem; }
+.wp-compare:not([open]) { padding-bottom: 0; }
+.wp-compare select { min-width: 0; max-width: 100%; flex: 1 1 15rem; }
+.wp-compare section { border-left: .25rem solid #ded8d0; margin-top: 1rem; padding: .8rem; }
+.wp-compare .wp-different { background: #fff6df; border-color: #bd8321; }
+.wp-compare h3 { margin: 0 0 .5rem; font-size: 1rem; }
+.wp-pair { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; white-space: pre-wrap; }
+.wp-pair b { display: block; font-size: .88rem; margin-bottom: .25rem; color: #6d1727; }
+@container (min-width: 32rem) {
+  .wp-pair { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+.wp-media { padding: .85rem 0; border-bottom: 1px solid #ded8d0; font-size: .93rem; }
+.wp-media b { text-transform: capitalize; }
+.wp-media :is(img, video, audio) { display: block; width: 100%; max-height: 24rem; object-fit: contain; }
+.wp-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin: .5rem 0; }
+.wp-actions a { display: inline-flex; align-items: center; min-height: 44px; color: #6d1727; }
+.wp-song, .wp-compare { container-type: inline-size; overflow-wrap: anywhere; min-width: 0; }
+.wp-song { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; }
+.wp-song .wp-title { padding: 1.5rem; background: #6d1727; color: white; border-radius: .6rem; border-bottom: .3rem solid #edbf57; }
+.wp-title small { text-transform: uppercase; letter-spacing: .12em; color: #ffe4a9; }
+.wp-title h2 { font: bold clamp(1.65rem, 5cqi, 2.6rem)/1.15 Georgia,serif; color: inherit; margin: .4rem 0; }
+.wp-song h3 { font: bold 1.27rem Georgia,serif; color: #6d1727; margin: 0 0 .6rem; }
+.wp-song p { margin: 0; white-space: pre-wrap; }
+.wp-notice { background: #fff6df; border-left: .3rem solid #d4a03a; padding: 1rem; }
+.wp-notice p { margin-top: .6rem; }
+.wp-columns { display: grid; gap: 1rem; }
+.wp-columns section { min-width: 0; padding: 1rem; background: #faf7f2; border-radius: .6rem; line-height: 1.75; }
+.wp-kupu { white-space: pre-wrap; font: 1.1rem/1.75 'Atkinson Hyperlegible','Noto Sans',system-ui,sans-serif; }
+.wp-kupu strong { color: #6d1727; }
+.wp-details { margin-top: 1rem; border-top: 1px solid #ded8d0; }
+.wp-details summary, .wp-compare summary { padding: .8rem 0; cursor: pointer; font-weight: bold; color: #6d1727; }
+@container (min-width: 36rem) {
+  .wp-columns:has(section + section) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .wp-columns section:nth-child(3) { grid-column: 1/-1; }
+}
